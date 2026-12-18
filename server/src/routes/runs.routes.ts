@@ -28,7 +28,8 @@ export async function registerRunRoutes(app: FastifyInstance) {
       return reply.code(400).send({ ok: false, error: 'bad_point' })
     }
     await setRunnerPosition(jwt.sub, point.lng, point.lat)
-    broadcastRunners({ type: 'runner_position', user_id: jwt.sub, lng: point.lng, lat: point.lat })
+    // broadcastRunners 内部会补上 type 字段；这里不要重复传
+    broadcastRunners({ user_id: jwt.sub, lng: point.lng, lat: point.lat })
     return { ok: true }
   })
 

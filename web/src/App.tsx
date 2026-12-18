@@ -361,6 +361,11 @@ export default function App() {
         reloadEventsRef.current()
         setUnread(true)
       },
+      onUnauthorized: () => {
+        // token 过期/失效：WS 不会自动恢复，提示重新登录
+        // （HTTP 请求会返回 401，但 WS 是长连接，没这条用户会「悄悄收不到入侵提醒」）
+        toast('登录已过期，重新登录后才能收到地盘被抢的提醒', 'err')
+      },
     },
     Boolean(me),
   )

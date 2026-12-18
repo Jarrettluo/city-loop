@@ -34,30 +34,62 @@ interface RankRow {
   clan_emoji?: string | null
 }
 
-/** 排序并加名次，附带跑团名 */
-async function buildUserRanking(userIds: string[]): Promise<RankRow[]> {
-  const [areaMap, userMap] = await Promise.all([areasOf(userIds), usersOf(userIds)])
+/**
+ * 按面积从 PostGIS 取前 N 名（排行榜的权威排序）。
+ *
+ * ⚠️ 早期实现是「取注册最早的 500 人 → 再查面积 → 内存排序」，
+ *    导致第 501 个注册的用户永远上不了榜，哪怕他是榜首。
+ *    正确做法是让数据库按面积排序取前 N，用户信息再回查 MySQL。
+ */
+async function topByArea(limit: number): Promise<{ user_id: string; area_m2: number }[]> {
+  const { rows } = await pgPool.query(
+    'select user_id, area_m2 from territories order by area_m2 desc limit $1',
+    [limit],
+  )
+  return rows.map(r => ({ user_id: r.user_id, area_m2: Number(r.area_m2) }))
+}
 
-  // 用户 → 跑团
-  let clanOf = new Map<string, { name: string; emoji: string }>()
-  if (userIds.length > 0) {
-    const [rows] = await mysqlPool.query(
-      `select cm.user_id, c.name, c.emoji
-         from clan_members cm join clans c on c.id = cm.clan_id
-        where cm.user_id in (?)`,
-      [userIds],
-    )
-    clanOf = new Map((rows as any[]).map(r => [r.user_id, { name: r.name, emoji: r.emoji }]))
-  }
+/** 某人的名次（比他面积大的有几个人 + 1），用于「我不在榜上」时补算 */
+async function rankOf(userId: string): Promise<{ rank: number; area_m2: number } | null> {
+  const { rows } = await pgPool.query(
+    `select area_m2,
+            (select count(*) from territories t2 where t2.area_m2 > t.area_m2) + 1 as rank
+       from territories t where t.user_id = $1`,
+    [userId],
+  )
+  const row = rows[0]
+  if (!row) return null
+  return { rank: Number(row.rank), area_m2: Number(row.area_m2) }
+}
 
-  const list = userIds
-    .map(id => {
-      const u = userMap.get(id)
+/** 给定已排好序的 [user_id, area]，补齐昵称/颜色/跑团 */
+async function decorate(
+  ordered: { user_id: string; area_m2: number }[],
+): Promise<Omit<RankRow, 'rank'>[]> {
+  const ids = ordered.map(o => o.user_id)
+  if (ids.length === 0) return []
+
+  const [userMap, clanOf] = await Promise.all([
+    usersOf(ids),
+    (async () => {
+      const [rows] = await mysqlPool.query(
+        `select cm.user_id, c.name, c.emoji
+           from clan_members cm join clans c on c.id = cm.clan_id
+          where cm.user_id in (?)`,
+        [ids],
+      )
+      return new Map((rows as any[]).map(r => [r.user_id, { name: r.name, emoji: r.emoji }]))
+    })(),
+  ])
+
+  return ordered
+    .map(o => {
+      const u = userMap.get(o.user_id)
       if (!u) return null
-      const clan = clanOf.get(id)
+      const clan = clanOf.get(o.user_id)
       return {
-        user_id: id,
-        area_m2: areaMap.get(id) ?? 0,
+        user_id: o.user_id,
+        area_m2: o.area_m2,
         nickname: u.nickname,
         color: u.color,
         clan_name: clan?.name ?? null,
@@ -65,8 +97,16 @@ async function buildUserRanking(userIds: string[]): Promise<RankRow[]> {
       }
     })
     .filter(Boolean) as Omit<RankRow, 'rank'>[]
+}
 
-  list.sort((a, b) => b.area_m2 - a.area_m2)
+/** 对给定名单排序并加名次（好友榜用：集合很小，内存排序即可） */
+async function buildUserRanking(userIds: string[]): Promise<RankRow[]> {
+  if (userIds.length === 0) return []
+  const areaMap = await areasOf(userIds)
+  const ordered = userIds
+    .map(id => ({ user_id: id, area_m2: areaMap.get(id) ?? 0 }))
+    .sort((a, b) => b.area_m2 - a.area_m2)
+  const list = await decorate(ordered)
   return list.map((r, i) => ({ ...r, rank: i + 1 }))
 }
 
@@ -86,23 +126,27 @@ export async function registerRankingRoutes(app: FastifyInstance) {
     const limit = Math.min(Number(q.limit ?? 50), 100)
 
     if (scope === 'city') {
-      const [rows] = await mysqlPool.query('select id from users order by created_at asc limit 500')
-      const ids = (rows as any[]).map(r => r.id)
-      const ranking = await buildUserRanking(ids)
+      // 按面积从 PostGIS 取前 N（权威排序），不再「取注册最早 500 人」
+      const ordered = await topByArea(limit)
+      const list = await decorate(ordered)
+      const ranking = list.map((r, i) => ({ ...r, rank: i + 1 }))
 
       let me: RankRow | null = null
       if (jwt) {
-        const mine = ranking.find(r => r.user_id === jwt.sub) ?? null
-        me = mine
-        // 我不在前 500 里也要能显示自己的名次
-        if (!me) {
-          const all = await buildUserRanking(
-            ((await mysqlPool.query('select id from users'))[0] as any[]).map(r => r.id),
-          )
-          me = all.find(r => r.user_id === jwt.sub) ?? null
+        const hit = ranking.find(r => r.user_id === jwt.sub)
+        if (hit) {
+          me = hit
+        } else {
+          // 不在前 N 里：单独算名次（比他面积大的人数 + 1），
+          // 不再像以前那样把所有用户拉回内存重排
+          const rk = await rankOf(jwt.sub)
+          if (rk) {
+            const [decorated] = await decorate([{ user_id: jwt.sub, area_m2: rk.area_m2 }])
+            if (decorated) me = { ...decorated, rank: rk.rank }
+          }
         }
       }
-      return { ok: true, scope, ranking: ranking.slice(0, limit), me }
+      return { ok: true, scope, ranking, me }
     }
 
     if (scope === 'friends') {
