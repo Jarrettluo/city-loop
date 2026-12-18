@@ -353,7 +353,7 @@ export default function App() {
   // ── 处理一个定位点
   const handlePoint = useCallback(
     async (p: { lng: number; lat: number; t: number }) => {
-      const loop = engine.current.push(p.lng, p.lat)
+      const loop = engine.current.push(p.lng, p.lat, p.t)
       setTrail(engine.current.track.map(([lng, lat]) => [lat, lng]) as [number, number][])
       setDistance(engine.current.length)
 
@@ -375,7 +375,9 @@ export default function App() {
         const res = await api.claim(
           feature.geometry,
           idem,
-          engine.current.track.map(([lng, lat]) => ({ lng, lat })),
+          // 只发「这一圈」的轨迹（带 t）——发全量会被上一圈的点稀释，
+          // 而且圈与圈之间的等待时间会拉低平均速度、让速度闸漏判
+          engine.current.lastLoopTrack,
         )
         if (!res.ok) {
           const reasons: Record<string, string> = {
@@ -518,7 +520,7 @@ export default function App() {
     // 结束语音（取消则不播）
     if (finish) playCue('end')
 
-    const track = engine.current.track.map(([lng, lat]) => ({ lng, lat }))
+    const track = engine.current.trackTimed.map(p => ({ lng: p.lng, lat: p.lat, t: p.t }))
     const distM = Math.round(distance)
     const durS = elapsed
     const pace =

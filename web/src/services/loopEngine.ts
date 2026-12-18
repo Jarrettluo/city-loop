@@ -24,8 +24,18 @@ export const DEFAULT_ENGINE_OPTIONS: Required<EngineOptions> = {
   carryOver: 2,
 }
 
+export interface TimedPoint {
+  lng: number
+  lat: number
+  t: number
+}
+
 export class LoopEngine {
   private detector: LoopDetector
+  /** 与 detector.track 一一对应的带时间戳点（服务端速度闸需要 t） */
+  private timed: TimedPoint[] = []
+  /** 刚闭合的这一圈对应的带时间戳轨迹 */
+  lastLoopTrack: TimedPoint[] = []
 
   constructor(options: EngineOptions = {}) {
     const opts = { ...DEFAULT_ENGINE_OPTIONS, ...options }
@@ -37,6 +47,11 @@ export class LoopEngine {
     return this.detector.track
   }
 
+  /** 全部轨迹（含时间戳） */
+  get trackTimed(): TimedPoint[] {
+    return this.timed
+  }
+
   get length() {
     return this.detector.length
   }
@@ -44,11 +59,35 @@ export class LoopEngine {
   reset() {
     const carryOver = DEFAULT_ENGINE_OPTIONS.carryOver
     this.detector = new LoopDetector({ ...DEFAULT_ENGINE_OPTIONS, carryOver })
+    this.timed = []
+    this.lastLoopTrack = []
   }
 
-  /** 喂一个点；闭合则返回检测到的环 */
-  push(lng: number, lat: number): DetectedLoop | null {
-    return this.detector.push([lng, lat])
+  /**
+   * 喂一个点；闭合则返回检测到的环。
+   * 时间戳必须一起带上：服务端速度闸靠 t 计算真实配速，
+   * 缺 t 会让反作弊静默失效（线上曾因此完全拦不住开车刷地）。
+   */
+  push(lng: number, lat: number, t: number = Date.now()): DetectedLoop | null {
+    const before = this.detector.track.length
+    const loop = this.detector.push([lng, lat])
+
+    // 检测器会丢弃「原地不动」的重复点，timed 必须保持同长度
+    if (this.detector.track.length > before) this.timed.push({ lng, lat, t })
+
+    if (!loop) return null
+
+    // startIndex / endIndex 是「裁剪前」的下标，此时 timed 仍与之一一对应
+    this.lastLoopTrack = this.timed.slice(
+      Math.max(0, loop.startIndex),
+      Math.min(this.timed.length, loop.endIndex + 1),
+    )
+
+    // 与 detector._consume 的裁剪保持一致（保留 carryOver 个尾巴点作为下一圈起点）
+    const keep = Math.max(1, DEFAULT_ENGINE_OPTIONS.carryOver)
+    this.timed = this.timed.slice(Math.max(0, loop.endIndex - keep + 1))
+
+    return loop
   }
 }
 

@@ -3,9 +3,27 @@ import { pgPool } from '../db/pg.js'
 import { mysqlPool } from '../db/mysql.js'
 import { updateLeaderboard } from '../db/redis.js'
 import { userFromRequest } from '../auth.js'
-import { checkSpeedGate, type TrackPoint } from '../geo/speedGate.js'
+import { checkSpeedGate, checkGeometryMatchesTrack, type TrackPoint } from '../geo/speedGate.js'
 import { config } from '../config.js'
+import { haversine } from '../geo/haversine.js'
 import { broadcastInvasion } from '../ws.js'
+
+/** 粗算 GeoJSON 周长（米），仅用于与轨迹长度做量级校验；权威值仍由 PostGIS 计算 */
+function perimeterOf(geometry: any): number {
+  const rings: number[][][] =
+    geometry?.type === 'Polygon'
+      ? geometry.coordinates
+      : geometry?.type === 'MultiPolygon'
+        ? geometry.coordinates.flat()
+        : []
+  let total = 0
+  for (const ring of rings) {
+    for (let i = 1; i < ring.length; i++) {
+      total += haversine(ring[i - 1][0], ring[i - 1][1], ring[i][0], ring[i][1])
+    }
+  }
+  return total
+}
 
 interface ClaimBody {
   /** GeoJSON geometry: Polygon 或 MultiPolygon */
@@ -33,16 +51,33 @@ export async function registerClaimRoutes(app: FastifyInstance) {
       return reply.code(400).send({ ok: false, error: 'idempotency_key_too_short' })
     }
 
-    // 反作弊：确定性速度闸（ML 版本留 TODO）
-    if (Array.isArray(body.track) && body.track.length >= 2) {
-      const gate = checkSpeedGate(body.track)
-      if (!gate.ok) {
-        return reply.code(422).send({
-          ok: false,
-          error: gate.reason ?? 'speed_violation',
-          max_kmh: Math.round(gate.maxKmh * 10) / 10,
-        })
-      }
+    // ── 反作弊：轨迹是必填项，没有轨迹就无法判定真伪
+    //    早期版本 track 可选、缺 t 直接静默跳过 → 限速形同虚设（线上可开车刷地）
+    if (!Array.isArray(body.track) || body.track.length < 2) {
+      return reply.code(400).send({ ok: false, error: 'track_required' })
+    }
+
+    const gate = checkSpeedGate(body.track)
+    if (!gate.ok) {
+      return reply.code(422).send({
+        ok: false,
+        error: gate.reason ?? 'speed_violation',
+        max_kmh: Math.round(gate.maxKmh * 10) / 10,
+        avg_kmh: Math.round(gate.avgKmh * 10) / 10,
+      })
+    }
+
+    // 几何必须与轨迹对得上：周长不可能远大于实际跑过的距离
+    const geoCheck = checkGeometryMatchesTrack(
+      perimeterOf(body.geometry),
+      body.track,
+    )
+    if (!geoCheck.ok) {
+      return reply.code(422).send({
+        ok: false,
+        error: geoCheck.reason ?? 'geometry_track_mismatch',
+        track_length_m: Math.round(geoCheck.trackLengthM),
+      })
     }
 
     const client = await pgPool.connect()

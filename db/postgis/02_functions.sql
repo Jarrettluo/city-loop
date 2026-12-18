@@ -37,10 +37,18 @@ BEGIN
   -- ── 0. 串行化空间写入（MVP 全局锁；量大后可换网格细分锁）
   PERFORM pg_advisory_xact_lock(hashtext('cityloop.claim_territory'));
 
-  -- ── 1. 幂等重放
-  SELECT response INTO v_cached FROM claim_requests WHERE idem_key = p_idem_key;
+  -- ── 1. 幂等重放（必须带 user_id：全局按 key 匹配会让别人复用你的 key
+  --    读到你的结算结果，含被抢明细与完整几何）
+  SELECT response INTO v_cached
+    FROM claim_requests
+   WHERE idem_key = p_idem_key AND user_id = p_user_id;
   IF FOUND THEN
     RETURN v_cached;
+  END IF;
+
+  -- 同一个 key 已被别人用过：视为冲突，不做覆盖也不泄露内容
+  IF EXISTS (SELECT 1 FROM claim_requests WHERE idem_key = p_idem_key) THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'idempotency_key_conflict');
   END IF;
 
   -- ── 2. 几何清洗: 3D→2D，MakeValid 分解蝴蝶结，只保留多边形
@@ -192,22 +200,25 @@ BEGIN
     'idem_key', p_idem_key
   );
 
-  INSERT INTO claim_requests (idem_key, user_id, response) VALUES (p_idem_key, p_user_id, v_resp);
+  INSERT INTO claim_requests (user_id, idem_key, response) VALUES (p_user_id, p_idem_key, v_resp);
 
   RETURN v_resp;
 END;
 $fn$;
 
 -- 可视化用: 视口内领地
+-- ⚠️ first_claimed_at 是前端「点击格子显示何时被占」的必需字段。
+-- 线上曾出现过仓库版本落后于线上（缺这一列）→ 从仓库重建会静默丢失功能。
+DROP FUNCTION IF EXISTS territories_in_bbox(double precision, double precision, double precision, double precision);
 CREATE OR REPLACE FUNCTION territories_in_bbox(
   min_lng double precision, min_lat double precision,
   max_lng double precision, max_lat double precision
 ) RETURNS TABLE (
-  user_id uuid, area_m2 double precision, updated_at timestamptz, geojson jsonb
+  user_id uuid, area_m2 double precision, first_claimed_at timestamptz, updated_at timestamptz, geojson jsonb
 )
 LANGUAGE sql
 AS $fn$
-  SELECT t.user_id, t.area_m2, t.updated_at, ST_AsGeoJSON(t.geom)::jsonb
+  SELECT t.user_id, t.area_m2, t.first_claimed_at, t.updated_at, ST_AsGeoJSON(t.geom)::jsonb
     FROM territories t
    WHERE t.geom && ST_MakeEnvelope(min_lng, min_lat, max_lng, max_lat, 4326)
    ORDER BY t.area_m2 DESC
