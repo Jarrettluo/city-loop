@@ -12,6 +12,7 @@ import { polygonToHexCells } from './services/hexGrid'
 import { districtAt } from './services/geocode'
 import RankingPage from './components/RankingPage'
 import { preloadCues, playCue } from './services/audio'
+import { enqueue, installAutoFlush, pendingCount } from './services/claimQueue'
 import FriendsPage from './components/FriendsPage'
 import MePage from './components/MePage'
 
@@ -87,6 +88,14 @@ export default function App() {
   const [unread, setUnread] = useState(false)
   /** 当前所在区县名，用于「你在XX区」；拿不到就退化成 null */
   const [district, setDistrict] = useState<string | null>(null)
+  /** 本地待补传的圈数（断网时先存本地） */
+  const [pending, setPending] = useState(0)
+
+  const refreshPending = useCallback(() => {
+    pendingCount()
+      .then(setPending)
+      .catch(() => {})
+  }, [])
   /** 我的跑团地盘（成员领地并集），画在地图上表示"我们队占的这一片" */
   const [clanTerritory, setClanTerritory] = useState<null | {
     name: string
@@ -294,6 +303,34 @@ export default function App() {
     loadClanTerritory()
   }, [me, loadTerritories, loadEvents, loadClanTerritory])
 
+  // ── 离线补传：上线、回到前台、定时都试一次
+  useEffect(() => {
+    if (!me) return
+    refreshPending()
+    const stop = installAutoFlush(o => {
+      if (o.kind === 'success') {
+        const gained = o.result.area_gained_m2 ?? 0
+        toast(`补传成功，+${formatArea(gained)} 归你了`, 'ok')
+        loadTerritories()
+        loadEvents()
+        loadClanTerritory()
+      } else if (o.kind === 'rejected') {
+        const reasons: Record<string, string> = {
+          area_too_small: '存下的这一圈太小，没能圈成',
+          loop_too_short: '存下的这一圈太短，没能圈成',
+          fully_covered_by_bigger_territory: '来晚一步，存下的地被更大的圈吞了',
+          only_fragments: '存下的圈太碎，没能圈成',
+          idempotency_key_conflict: '这一圈重复了，已忽略',
+        }
+        toast(reasons[o.reason] ?? '有一条存下的圈没能生效', 'err')
+      } else if (o.kind === 'dropped') {
+        toast('有一条存太久的圈已失效（领地讲时效）', 'err')
+      }
+      refreshPending()
+    })
+    return stop
+  }, [me, toast, refreshPending, loadTerritories, loadEvents, loadClanTerritory])
+
   // 卸载时清掉防抖定时器
   useEffect(() => {
     return () => {
@@ -405,14 +442,28 @@ export default function App() {
       } catch (e) {
         if (e instanceof ApiError && e.status === 422) {
           toast('这一圈没通过服务端校验', 'err')
+        } else if (e instanceof ApiError && (e.status === 400 || e.status === 409)) {
+          toast('这一圈没通过校验', 'err')
         } else {
-          toast('网络不稳，这一圈稍后重试', 'err')
+          // 网络问题：先落本地，联网后自动补传。
+          // 幂等键在这里固定 → 即使上次请求其实已写入，补传也不会重复计面积。
+          try {
+            await enqueue({
+              geometry: feature.geometry,
+              track: engine.current.lastLoopTrack,
+              idempotencyKey: idem,
+            })
+            refreshPending()
+            toast('网络不稳，这圈已存本地，联网后自动补上', 'err')
+          } catch {
+            toast('网络不稳，这一圈没保存成功', 'err')
+          }
         }
       } finally {
         setTimeout(() => setPreview(null), 2600)
       }
     },
-    [loadTerritories, loadEvents, loadClanTerritory, toast],
+    [loadTerritories, loadEvents, loadClanTerritory, toast, refreshPending],
   )
 
   // ── 进入准备页（先搜星，不记录轨迹）
@@ -710,6 +761,11 @@ export default function App() {
                 <span className="sep">·</span>
                 <span className="v">{myStats.cells.toLocaleString()} 块</span>
               </span>
+              {pending > 0 && (
+                <span className="pending-badge" title="断网时存下的圈，联网后会自动补传">
+                  待补传 {pending} 圈
+                </span>
+              )}
             </div>
           )}
         </div>
