@@ -1446,6 +1446,40 @@ table.lb td.amt { text-align: right; font-variant-numeric: tabular-nums; color: 
   font-size: 12px;
   font-weight: 700;
 }
+
+/* 隐私区（禁地）设置 */
+.zone-radius {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.zone-chip {
+  flex: 1 1 auto;
+  min-width: 64px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: #fff;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.zone-chip.on {
+  background: #e6faf8;
+  border-color: #2fd8d0;
+  color: #0d6b6b;
+}
+.zone-add {
+  width: 100%;
+  padding: 11px 12px;
+  margin-bottom: 8px;
+  border-radius: 12px;
+}
+.zone-add:disabled {
+  opacity: 0.55;
+}
 .btn-mini:disabled {
   background: #eef5f3;
   color: var(--muted);

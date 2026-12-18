@@ -24,13 +24,21 @@ export default function MePage({ me, center, onToast, onLogout }: Props) {
   const [data, setData] = useState<any>(null)
   const [runs, setRuns] = useState<any[]>([])
   const [cells, setCells] = useState(0)
+  const [zones, setZones] = useState<any[]>([])
+  const [radius, setRadius] = useState(100)
+  const [zoneBusy, setZoneBusy] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const [t, r] = await Promise.all([api.userTerritory(me.id), api.runs(20)])
+      const [t, r, z] = await Promise.all([
+        api.userTerritory(me.id),
+        api.runs(20),
+        api.privacyZones().catch(() => ({ ok: false, zones: [] as any[] })),
+      ])
       setData(t)
       setRuns(r.runs ?? [])
+      setZones(z.zones ?? [])
       if (t.territory?.geometry) {
         setCells(polygonToHexCells(t.territory.geometry, t.territory.area_m2, `me:${me.id}:${t.territory.area_m2}`).length)
       } else {
@@ -42,6 +50,44 @@ export default function MePage({ me, center, onToast, onLogout }: Props) {
       setLoading(false)
     }
   }, [me.id, onToast])
+
+  /** 把当前位置设为隐私区（家/公司） */
+  async function addZoneAt(radiusM: number) {
+    setZoneBusy(true)
+    try {
+      const pos = await new Promise<GeolocationPosition>((resolve, reject) =>
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 10000,
+        }),
+      )
+      const r = await api.addPrivacyZone(pos.coords.longitude, pos.coords.latitude, radiusM)
+      onToast(
+        r.trimmed > 0 ? '禁地设好了，有块地已被切掉' : '禁地设好了，这块谁都圈不走',
+        'ok',
+      )
+      const z = await api.privacyZones()
+      setZones(z.zones ?? [])
+    } catch (e: any) {
+      const code = e?.code
+      onToast(
+        code === 1 ? '需要定位权限才能设禁地' : '没拿到位置，到空旷处再试',
+        'err',
+      )
+    } finally {
+      setZoneBusy(false)
+    }
+  }
+
+  async function removeZone(id: string) {
+    try {
+      await api.deletePrivacyZone(id)
+      setZones(zs => zs.filter(z => z.id !== id))
+      onToast('禁地已取消', 'ok')
+    } catch {
+      onToast('取消失败', 'err')
+    }
+  }
 
   useEffect(() => {
     load()
@@ -99,6 +145,47 @@ export default function MePage({ me, center, onToast, onLogout }: Props) {
       </section>
 
       {loading && <div className="pg-note">加载中…</div>}
+
+      {/* 隐私区（禁地）：家/公司不能被人圈走 */}
+      <section className="pg-sec">
+        <div className="pg-sec-head">
+          <h2>禁地</h2>
+          <span className="pg-count">{zones.length} / 10</span>
+        </div>
+        <p className="pg-note" style={{ margin: '0 0 10px' }}>
+          把家或公司设成禁地，任何人的圈都切不掉它。半径 50–500 米。
+        </p>
+        <div className="zone-radius">
+          {[50, 100, 200, 500].map(r => (
+            <button
+              key={r}
+              className={`zone-chip ${radius === r ? 'on' : ''}`}
+              onClick={() => setRadius(r)}
+            >
+              {r}m
+            </button>
+          ))}
+        </div>
+        <button
+          className="btn-ghost zone-add"
+          disabled={zoneBusy || zones.length >= 10}
+          onClick={() => addZoneAt(radius)}
+        >
+          {zoneBusy ? '正在取位置…' : `把当前位置设为禁地（半径 ${radius}m）`}
+        </button>
+        {zones.length === 0 && !loading && <div className="pg-empty">还没设禁地</div>}
+        {zones.map(z => (
+          <div className="flat-row static" key={z.id}>
+            <span className="nm">
+              禁地
+              <span className="sub">半径 {Math.round(z.radius_m)}m · {fmtTime(z.created_at)}</span>
+            </span>
+            <button className="btn-ghost" onClick={() => removeZone(z.id)}>
+              取消
+            </button>
+          </div>
+        ))}
+      </section>
 
       {/* 圈地历史 */}
       <section className="pg-sec">

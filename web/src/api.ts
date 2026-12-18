@@ -168,4 +168,17 @@ export const api = {
   unfollow: (userId: string) => req<{ ok: boolean }>(`/friends/${userId}`, { method: 'DELETE' }),
   searchUsers: (q: string) =>
     req<{ ok: boolean; users: any[] }>(`/users/search?q=${encodeURIComponent(q)}`),
+
+  // ── 隐私区 ──
+  privacyZones: () =>
+    req<{ ok: boolean; zones: { id: string; radius_m: number; created_at: string; geometry: any }[] }>(
+      '/privacy-zones',
+    ),
+  addPrivacyZone: (lng: number, lat: number, radius_m: number) =>
+    req<{ ok: boolean; zone: any; trimmed: number }>('/privacy-zones', {
+      method: 'POST',
+      body: JSON.stringify({ lng, lat, radius_m }),
+    }),
+  deletePrivacyZone: (id: string) =>
+    req<{ ok: boolean }>(`/privacy-zones/${id}`, { method: 'DELETE' }),
 }
