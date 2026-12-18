@@ -84,10 +84,12 @@ BEGIN
                               'perimeter_m', round(v_perimeter::numeric, 2));
   END IF;
 
-  -- ── 4. 隐私区切除（全局 + 本人）
+  -- ── 4. 隐私区切除（全局 + 所有人）
+  -- ⚠️ 不能只切「自己的」：早期版本 WHERE user_id = p_user_id，
+  --    导致别人的家/公司照样能被你圈走 —— 隐私区的意义就是「谁都不能占」。
+  --    这里对所有隐私区做 difference，且不泄露隐私区位置（只体现在被切掉的面积上）。
   FOR v_zone IN
     SELECT geom FROM privacy_zones
-     WHERE user_id IS NULL OR user_id = p_user_id
   LOOP
     v_claim := ST_Difference(v_claim, v_zone)::geometry(MultiPolygon, 4326);
   END LOOP;

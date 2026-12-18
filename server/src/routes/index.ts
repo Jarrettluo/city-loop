@@ -4,6 +4,7 @@ import { registerClaimRoutes } from './claims.routes.js'
 import { registerTerritoryRoutes } from './territories.routes.js'
 import { registerRunRoutes } from './runs.routes.js'
 import { registerRankingRoutes } from './ranking.routes.js'
+import { registerPrivacyRoutes } from './privacy.routes.js'
 
 export async function registerRoutes(app: FastifyInstance) {
   await registerAuthRoutes(app)
@@ -11,4 +12,5 @@ export async function registerRoutes(app: FastifyInstance) {
   await registerTerritoryRoutes(app)
   await registerRunRoutes(app)
   await registerRankingRoutes(app)
+  await registerPrivacyRoutes(app)
 }
