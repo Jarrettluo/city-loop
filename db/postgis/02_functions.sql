@@ -170,15 +170,19 @@ BEGIN
 
   IF v_before IS NULL THEN
     v_gained := v_claim_area;
-    INSERT INTO territories (user_id, geom, area_m2, first_claimed_at, updated_at)
-    VALUES (p_user_id, v_claim, v_claim_area, now(), now());
+    INSERT INTO territories (user_id, geom, area_m2, first_claimed_at, updated_at, last_active_at, decayed_days)
+    VALUES (p_user_id, v_claim, v_claim_area, now(), now(), now(), 0);
   ELSE
     -- 增量 = 新圈中原本不属于自己的部分
     v_gained := ST_Area(ST_Difference(v_claim, v_before)::geography);
     v_after := ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_Union(v_before, v_claim)), 3))::geometry(MultiPolygon, 4326);
+    -- ⚠️ 必须同时重置 last_active_at / decayed_days：
+    --    否则“老实跑步的人”也会因历史计时被继续衰减，且已衰减的天数不归零会把差额算错
     UPDATE territories
        SET geom = v_after,
            area_m2 = ST_Area(v_after::geography),
+           last_active_at = now(),
+           decayed_days = 0,
            version = version + 1,
            updated_at = now()
      WHERE user_id = p_user_id;
