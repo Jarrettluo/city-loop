@@ -2,6 +2,20 @@ import type { FastifyInstance } from 'fastify'
 import { randomUUID } from 'node:crypto'
 import { mysqlPool } from '../db/mysql.js'
 import { hashPassword, verifyPassword, signToken, userFromRequest } from '../auth.js'
+import { config } from '../config.js'
+
+/**
+ * 登录/注册专用限流配置。
+ * 全局是 120/min，但登录被撞库、注册被灌垃圾账号时，全局阀值太宽了。
+ * 登录失败一律返回同一错误码，不区分「用户不存在」和「密码错」，
+ * 否则等于给攻击者一个用户名枚举接口。
+ */
+const AUTH_RATE = {
+  rateLimit: {
+    max: config.rateLimit.authMax,
+    timeWindow: config.rateLimit.window,
+  },
+}
 
 /**
  * 领地图层配色（低饱和高级色系，循环使用）
@@ -26,7 +40,7 @@ function pickColor(seed: number) {
 }
 
 export async function registerAuthRoutes(app: FastifyInstance) {
-  app.post('/api/auth/register', async (req, reply) => {
+  app.post('/api/auth/register', { config: AUTH_RATE }, async (req, reply) => {
     const { username, password, nickname } = req.body as any
     if (!username || !password) {
       return reply.code(400).send({ ok: false, error: 'username_password_required' })
@@ -55,7 +69,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
     return { ok: true, token, user: { id, username, nickname: nickname || username, color } }
   })
 
-  app.post('/api/auth/login', async (req, reply) => {
+  app.post('/api/auth/login', { config: AUTH_RATE }, async (req, reply) => {
     const { username, password } = req.body as any
     if (!username || !password) {
       return reply.code(400).send({ ok: false, error: 'username_password_required' })
@@ -66,6 +80,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
     )
     const user = (rows as any[])[0]
     if (!user || !verifyPassword(password, user.password_hash)) {
+      // 不区分「用户不存在」与「密码错」，避免用户名枚举
       return reply.code(401).send({ ok: false, error: 'bad_credentials' })
     }
     const token = signToken({ sub: user.id, username: user.username })
