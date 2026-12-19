@@ -280,40 +280,6 @@ input:focus { border-color: var(--accent); background: #fff; }
 .locate-plain:active { transform: scale(0.94); }
 .locate-plain svg { width: 19px; height: 19px; display: block; }
 
-/* ── 跑动中：左上角长方形「结束」+ 灰色「取消」 ── */
-.run-exit-bar {
-  position: fixed;
-  top: calc(10px + env(safe-area-inset-top));
-  left: 14px;
-  z-index: 560;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.run-exit-bar button {
-  height: 36px;
-  padding: 0 16px;
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 700;
-  border: 1px solid transparent;
-}
-.run-exit-bar button:active { transform: scale(0.96); }
-
-/* 结束：实心红，主要动作 */
-.run-exit-bar .exit-finish {
-  color: #fff;
-  background: linear-gradient(135deg, #ff7d8c, #ef5b6b);
-  box-shadow: 0 2px 8px rgba(239, 91, 107, 0.3);
-}
-/* 取消：灰底灰字，刻意弱化，避免和「结束」抢注意力 */
-.run-exit-bar .exit-cancel {
-  color: #5b6f6c;
-  background: rgba(255, 255, 255, 0.94);
-  border-color: rgba(207, 230, 223, 0.95);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-}
 /* 弹性占位：把成绩卡与圆钮推到底部 */
 .ready-spacer {
   flex: 1 1 auto;
@@ -566,6 +532,10 @@ input:focus { border-color: var(--accent); background: #fff; }
   flex: none;
 }
 
+/* 跑动中的底部操作栏
+ * 「结束」宽（主操作，红色实心）；「取消」窄（次要，灰底）
+ * 比例 3:1 —— 主要动作要一眼可点，取消不能抢注意力也不能误触。
+ */
 .run-actions {
   position: fixed;
   left: 12px;
@@ -573,9 +543,9 @@ input:focus { border-color: var(--accent); background: #fff; }
   bottom: calc(24px + env(safe-area-inset-bottom));
   z-index: 520;
   display: flex;
+  align-items: stretch;
   gap: 10px;
 }
-.run-actions .grow { flex: 1; }
 .run-actions button {
   height: 52px;
   border-radius: 15px;
@@ -583,27 +553,33 @@ input:focus { border-color: var(--accent); background: #fff; }
   font-weight: 700;
   background: rgba(255, 255, 255, 0.96);
   border: 1px solid var(--line);
+  white-space: nowrap;
+}
+.run-actions button:active { transform: scale(0.98); }
+
+/* 主操作：结束 —— 占满剩余宽度 */
+.run-actions button.grow {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .run-actions button.danger {
   color: #fff;
   background: linear-gradient(135deg, #ff7d8c, #ef5b6b);
+  border-color: transparent;
+  box-shadow: 0 3px 12px rgba(239, 91, 107, 0.28);
 }
 
-/* 次要操作行：只剩「作废本次」。
-   结束跑步的唯一入口是左上角，这里不能再放一个「结束」——
-   截图实测过：两个「结束」并排出现，用户不知道该点哪个。 */
-.run-actions.secondary {
-  justify-content: center;
-}
-.run-actions.secondary button {
-  flex: 0 1 auto;
-  min-width: 132px;
-  height: 44px;
-  font-size: 13.5px;
+/* 次操作：取消 —— 固定窄宽，灰底灰字 */
+.run-actions button.exit-cancel {
+  flex: 0 0 auto;
+  width: 88px;
+  font-size: 14px;
   font-weight: 600;
-  color: var(--text-2);
-  background: rgba(255, 255, 255, 0.86);
-  border: 1px solid var(--line-strong);
+  color: #5b6f6c;
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(207, 230, 223, 0.95);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 /* ─────────────  战报 / 信息卡  ───────────── */

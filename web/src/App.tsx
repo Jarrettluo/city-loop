@@ -1162,19 +1162,7 @@ export default function App() {
         </nav>
       )}
 
-      {/* ── 跑动中：左上角长方形「结束」+ 灰色「取消」 ──
-          结束 = 保存轨迹并结算；取消 = 不保存直接退出
-          （底部不再放重复按钮） */}
-      {routeRun && (phase === 'running' || phase === 'simulating') && (
-        <div className="run-exit-bar">
-          <button className="exit-finish" onClick={() => exitRunPage()} aria-label="结束跑步并保存">
-            结束
-          </button>
-          <button className="exit-cancel" onClick={() => stopRun(false)} aria-label="取消本次跑步">
-            取消
-          </button>
-        </div>
-      )}
+      {/* 跑动中的按钮组不在这里：\n          按反馈放到页面底部（见下方 running 块内的 .run-actions） */}
 
       {/* ── 准备页：开跑圈地（也承接「刚跑完」的成绩展示） ── */}
       {phase === 'ready' && (
@@ -1293,7 +1281,16 @@ export default function App() {
               </div>
             </div>
           </div>
-          {/* 底部不再放按钮：结束/取消都在左上角（避免重复入口） */}
+          {/* 底部按钮：「结束」宽（主操作，红），「取消」窄（次要，灰）
+              结束 = 保存轨迹并结算；取消 = 不保存直接退出 */}
+          <div className="run-actions">
+            <button className="danger grow" onClick={() => exitRunPage()} aria-label="结束跑步并保存">
+              结束
+            </button>
+            <button className="exit-cancel" onClick={() => stopRun(false)} aria-label="取消本次跑步">
+              取消
+            </button>
+          </div>
         </>
       )}
 
