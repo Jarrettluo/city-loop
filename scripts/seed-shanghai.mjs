@@ -96,6 +96,30 @@ async function register(u) {
   return null
 }
 
+/**
+ * 由环生成配套轨迹（带时间戳）。
+ *
+ * ⚠️ 反作弊上线后轨迹是必填项：缺 track 会 400，缺时间戳会 422。
+ * 时间戳按真实跑步配速（约 2.8 m/s ≈ 10km/h）沿环推进，
+ * 否则会被服务端速度闸正确判为超速（这是早期灌数据脚本失效的原因）。
+ */
+function ringToTrack(ring, speedMps = 2.8) {
+  const mPerDegLat = 111132.95
+  const start = Date.now() - 3600_000
+  let cum = 0
+  const out = []
+  for (let i = 0; i < ring.length; i++) {
+    const [lng, lat] = ring[i]
+    if (i > 0) {
+      const [plng, plat] = ring[i - 1]
+      const mPerDegLng = 111320 * Math.cos((lat * Math.PI) / 180)
+      cum += Math.hypot((lng - plng) * mPerDegLng, (lat - plat) * mPerDegLat)
+    }
+    out.push({ lng, lat, t: Math.round(start + (cum / speedMps) * 1000) })
+  }
+  return out
+}
+
 async function claim(user, lat, lng, radiusM, phase, idx) {
   const ring = makeRing(lat, lng, radiusM, phase)
   return j('/api/claims', {
@@ -104,6 +128,7 @@ async function claim(user, lat, lng, radiusM, phase, idx) {
     body: JSON.stringify({
       geometry: { type: 'Polygon', coordinates: [ring] },
       idempotency_key: `sh-${user.username}-${idx}-${Date.now()}`,
+      track: ringToTrack(ring),
     }),
   })
 }

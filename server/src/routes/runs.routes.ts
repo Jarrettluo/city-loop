@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { mysqlPool } from '../db/mysql.js'
 import { userFromRequest } from '../auth.js'
 import { setRunnerPosition } from '../db/redis.js'
+import { config } from '../config.js'
 import { trackDistance, type TrackPoint } from '../geo/speedGate.js'
 import { broadcastRunners } from '../ws.js'
 
@@ -19,8 +20,22 @@ export async function registerRunRoutes(app: FastifyInstance) {
     return { ok: true, run_id: id }
   })
 
-  /** 实时上报位置（写 Redis 在线位置，供其他跑者看到） */
-  app.post('/api/runs/:runId/ping', async (req, reply) => {
+  /**
+   * 实时上报位置（写 Redis 在线位置，供其他跑者看到）。
+   *
+   * 跑步时约 1Hz（每秒 1 个点）→ 单独给一个宽松阀值，
+   * 不能和普通接口共用全局阈值。按用户计（keyGenerator 用 userId），
+   * 否则同一体育馆/公园的多个跑者共用一个出口 IP 会互相拖死。
+   */
+  app.post('/api/runs/:runId/ping', {
+    config: {
+      rateLimit: {
+        max: config.rateLimit.pingMax,
+        timeWindow: config.rateLimit.window,
+        keyGenerator: (req: any) => userFromRequest(req)?.sub ?? req.ip,
+      },
+    },
+  }, async (req, reply) => {
     const jwt = userFromRequest(req)
     if (!jwt) return reply.code(401).send({ ok: false, error: 'unauthorized' })
     const { point } = req.body as { point: TrackPoint }

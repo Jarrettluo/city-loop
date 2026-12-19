@@ -51,11 +51,19 @@ export const config = {
     .filter(Boolean),
 
   rateLimit: {
-    /** 全局：每分钟每 IP 上限 */
-    max: Number(process.env.RATE_LIMIT_MAX ?? 120),
+    /**
+     * 全局：每分钟每 IP 上限。
+     *
+     * ⚠️ 不能设太小：跑步时每秒 1 个 GPS ping（=60/min）就已占掉一半配额，
+     *    再加视口查询/战报拉取，正常用户自己就会撞上 120/min（实测踩过）。
+     *    公开数据接口本身不敏感，真正的挤压在登录/圈地上。
+     */
+    max: Number(process.env.RATE_LIMIT_MAX ?? 600),
     /** 登录/注册：更严（防撞库、防批量注册） */
     authMax: Number(process.env.RATE_LIMIT_AUTH_MAX ?? 10),
-    /** 圈地：跑步时每秒最多几个点，给足余量但防脚本刷 */
+    /** GPS 位置上报：跑步 1Hz，留足余量（按用户，不是按 IP） */
+    pingMax: Number(process.env.RATE_LIMIT_PING_MAX ?? 240),
+    /** 圈地：一次提交要算几何，比 ping 重得多 */
     claimMax: Number(process.env.RATE_LIMIT_CLAIM_MAX ?? 30),
     window: '1 minute',
   },

@@ -6,6 +6,28 @@
 
 ---
 
+## 界面预览
+
+| 领地地图 | 开跑准备 | 跑动中 |
+|---|---|---|
+| ![领地地图](docs/screenshots/01-home-map.png) | ![开跑准备](docs/screenshots/02-ready.png) | ![跑动中](docs/screenshots/03-running.png) |
+
+| 圈地成功 | 战报 | 排行榜 |
+|---|---|---|
+| ![圈地成功](docs/screenshots/04-claim-success.png) | ![战报](docs/screenshots/05-feed.png) | ![排行榜](docs/screenshots/06-ranking.png) |
+
+| 跑团榜 | 好友 · 跑团 | 我的（含禁地） |
+|---|---|---|
+| ![跑团榜](docs/screenshots/07-clan-rank.png) | ![好友跑团](docs/screenshots/08-friends.png) | ![我的](docs/screenshots/09-me.png) |
+
+**领地色块（点击可看归属）**
+
+![领地块](docs/screenshots/10-territory-popup.png)
+
+> 手机截图 390×844 @2x，由真实数据渲染（上海徐汇虹梅路一带）。
+
+---
+
 ## 当前状态
 
 | 模块 | 状态 |

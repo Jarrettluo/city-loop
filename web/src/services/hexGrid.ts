@@ -203,3 +203,128 @@ export function countCells(hexes: HexCell[]): number {
 export function clearHexCache() {
   cache.clear()
 }
+/* ══════════════════════════════════════════════════════════
+   六边形格子 → 合并轮廓
+
+   为什么需要这一步（踩过的坑）：
+     高德 AMap.Polygon 的 path 传「多个环」时，**第 2 个及之后的环会被当作洞**，
+     不是多个独立面。把几千个六边形塞进一个 path，结果只有第 1 个格子被填充，
+     其余全变成镂空 → 地图上看起来"领地没画出来"（实际格数统计是对的）。
+
+   做法：相邻格子共享的边互相抵消，剩下的边首尾相连成闭合轮廓。
+   外轮廓与洞的走向天然相反，用带符号面积区分。
+   ══════════════════════════════════════════════════════════ */
+
+export type Outline = {
+  /** 外轮廓 [lng, lat][] */
+  outer: [number, number][]
+  /** 洞（隐私区切掉的部分会造成这种环） */
+  holes: [number, number][][]
+}
+
+type Pt = [number, number]
+
+const r7 = (n: number) => Math.round(n * 1e7) / 1e7
+const vkey = (p: Pt) => `${r7(p[0])},${r7(p[1])}`
+
+/** 平面带符号面积（正=逆时针，负=顺时针）；只用于判断外环/洞 */
+function signedArea(ring: Pt[]): number {
+  let s = 0
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i]
+    const b = ring[(i + 1) % ring.length]
+    s += a[0] * b[1] - b[0] * a[1]
+  }
+  return s / 2
+}
+
+/** 点是否在环内（射线法） */
+function pointInRing(p: Pt, ring: Pt[]): boolean {
+  let inside = false
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i]
+    const [xj, yj] = ring[j]
+    if ((yi > p[1]) !== (yj > p[1]) && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) {
+      inside = !inside
+    }
+  }
+  return inside
+}
+
+/**
+ * 把六边形格子合并成一或多个闭合轮廓。
+ * 相邻格子共享的边会互相抵消，只留外边界，绘制量从「几千个格子」降到「几个轮廓」。
+ */
+export function hexesToOutlines(hexes: HexCell[]): Outline[] {
+  if (hexes.length === 0) return []
+
+  // ── 1. 边抵消 ──
+  const edges = new Map<string, { a: Pt; b: Pt }>()
+  for (const h of hexes) {
+    const ring = h.ring as Pt[]
+    for (let i = 0; i < ring.length; i++) {
+      const a: Pt = [r7(ring[i][0]), r7(ring[i][1])]
+      const b: Pt = [r7(ring[(i + 1) % ring.length][0]), r7(ring[(i + 1) % ring.length][1])]
+      const ka = vkey(a)
+      const kb = vkey(b)
+      const rev = `${kb}|${ka}`
+      const fwd = `${ka}|${kb}`
+      if (edges.has(rev)) {
+        edges.delete(rev) // 共享边：两个格子都用过 → 内部边，抵消
+      } else if (!edges.has(fwd)) {
+        edges.set(fwd, { a, b })
+      }
+    }
+  }
+
+  // ── 2. 按起点串成闭合环 ──
+  const byStart = new Map<string, { a: Pt; b: Pt }[]>()
+  for (const e of edges.values()) {
+    const k = vkey(e.a)
+    const list = byStart.get(k)
+    if (list) list.push(e)
+    else byStart.set(k, [e])
+  }
+
+  const used = new Set<{ a: Pt; b: Pt }>()
+  const rings: Pt[][] = []
+
+  for (const start of edges.values()) {
+    if (used.has(start)) continue
+    const ring: Pt[] = []
+    let cur = start
+    let guard = 0
+    while (cur && !used.has(cur) && guard++ < 100000) {
+      used.add(cur)
+      ring.push(cur.a)
+      const nexts = byStart.get(vkey(cur.b))
+      cur = nexts?.find(e => !used.has(e)) as any
+    }
+    if (ring.length >= 3) rings.push(ring)
+  }
+
+  // ── 3. 区分外轮廓 / 洞，并把洞归到包含它的外轮廓 ──
+  const outers: Pt[][] = []
+  const holes: Pt[][] = []
+  for (const r of rings) {
+    // 经纬度直接算面积：只关心符号，量级不重要
+    if (signedArea(r) > 0) outers.push(r)
+    else holes.push(r)
+  }
+
+  // 全部同向的极端情况（例如只有一个格子）→ 按面积最大的当外轮廓
+  if (outers.length === 0 && holes.length > 0) {
+    holes.sort((a, b) => Math.abs(signedArea(b)) - Math.abs(signedArea(a)))
+    outers.push(holes.shift()!)
+  }
+
+  const result: Outline[] = outers.map(o => ({ outer: o, holes: [] }))
+  for (const h of holes) {
+    const p = h[0]
+    const owner = result.find(r => pointInRing(p, r.outer))
+    if (owner) owner.holes.push(h)
+    // 找不到归属的洞直接丢弃（比画错位置好）
+  }
+
+  return result
+}

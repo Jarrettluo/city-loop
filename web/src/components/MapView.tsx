@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { polygonToHexCells, type HexCell } from '../services/hexGrid'
+import { polygonToHexCells, hexesToOutlines, type HexCell } from '../services/hexGrid'
 import { toGcjLatLng, gcj02ToWgs84, needsGcj } from '../services/coord'
 import { Icon } from './Icon'
 
@@ -275,7 +275,8 @@ export default function MapView({
   const map = useRef<any>(null)
   const AMapRef = useRef<any>(null)
   /** 每个用户一个 Polygon（多环，比每格一个快很多） */
-  const layers = useRef<Map<string, any>>(new Map())
+  /** 每个用户可能对应多个轮廓（不相连的领地），所以存数组 */
+  const layers = useRef<Map<string, any[]>>(new Map())
   const trailLine = useRef<any>(null)
   const previewGroup = useRef<any[]>([])
   const meMarker = useRef<any>(null)
@@ -471,8 +472,15 @@ export default function MapView({
       )
       if (hexes.length === 0) continue
 
-      // AMap.Polygon 的 path 支持「多个环」→ 一次画完整块领地
-      const path = hexes.map(h => h.ring.map(([lng, lat]) => toAmapLngLat(lat, lng)))
+      /* ⚠️ 关键坑（踩过，别再改回去）：
+         AMap.Polygon 的 path 传多个环时，**第 2 个及之后的环会被当作「洞」**，
+         不是多个独立面。早期把几千个六边形直接塞进一个 path，
+         结果只有第 1 个格子被填充，其余全变镂空 →
+         信息栏显示「316 块」但地图上几乎看不到东西。
+
+         正确做法：先把相邻格子合并成闭合轮廓（hexesToOutlines），
+         每个轮廓单独一个 Polygon；同一个轮廓里的洞才放进同一个 path。 */
+      const outlines = hexesToOutlines(hexes)
 
       const isSelf = t.user_id === selfId
       const style = {
@@ -487,11 +495,24 @@ export default function MapView({
         zIndex: isSelf ? 120 : 100,
       }
 
-      const existing = layers.current.get(t.user_id)
-      if (existing) {
-        existing.setOptions(style)
-        existing.setPath(path)
-      } else {
+      // 每个用户可能有多个不相连的轮廓 → 存数组
+      const prevPolys = layers.current.get(t.user_id) ?? []
+      const nextPolys: any[] = []
+
+      outlines.forEach((o, idx) => {
+        // 第一个环是外轮廓，后面的都是洞（正是 AMap 期望的语义）
+        const path = [o.outer, ...o.holes].map(ring =>
+          ring.map(([lng, lat]) => toAmapLngLat(lat, lng)),
+        )
+
+        const existing = prevPolys[idx]
+        if (existing) {
+          existing.setOptions(style)
+          existing.setPath(path)
+          nextPolys.push(existing)
+          return
+        }
+
         const poly = new AMap.Polygon({ ...style, path })
         if (territoriesInteractive) {
           poly.on('click', (e: any) => {
@@ -511,8 +532,14 @@ export default function MapView({
           })
         }
         poly.setMap(m)
-        layers.current.set(t.user_id, poly)
+        nextPolys.push(poly)
+      })
+
+      // 轮廓数变少时，把多余的图层摘掉
+      for (let i = outlines.length; i < prevPolys.length; i++) {
+        prevPolys[i]?.setMap?.(null)
       }
+      layers.current.set(t.user_id, nextPolys)
 
       // ── 领地上方圆形头像（无头像用昵称首字）──
       if (territoriesInteractive) {
@@ -546,9 +573,9 @@ export default function MapView({
     }
 
     // 清理已消失的
-    for (const [id, poly] of layers.current) {
+    for (const [id, polys] of layers.current) {
       if (!seen.has(id)) {
-        poly.setMap(null)
+        polys.forEach(p => p?.setMap?.(null))
         layers.current.delete(id)
       }
     }
