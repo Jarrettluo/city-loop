@@ -854,6 +854,59 @@ table.lb td.amt { text-align: right; font-variant-numeric: tabular-nums; color: 
 .toast.invade { border-color: rgba(239, 91, 107, 0.65); background: #fff5f6; color: #a92a3a; }
 @keyframes fadeIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; } }
 
+/* ─────────────  iOS「添加到主屏幕」引导  ─────────────
+   iOS 不会自动弹安装框，只能在 Safari 的「分享」里手动添加。
+   这里做成底部卡片，不遮挡地图操作。 */
+.pwa-hint {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(86px + env(safe-area-inset-bottom));
+  z-index: 1050;
+  padding: 14px 16px 13px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.98);
+  border: 1px solid rgba(47, 216, 208, 0.45);
+  box-shadow: 0 6px 24px rgba(12, 46, 44, 0.12);
+  animation: fadeIn 0.24s;
+}
+.pwa-hint-close {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  width: 26px;
+  height: 26px;
+  border: none;
+  background: transparent;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--muted);
+  cursor: pointer;
+}
+.pwa-hint-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text);
+  margin-bottom: 5px;
+  padding-right: 26px;
+}
+.pwa-hint-body {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+.pwa-hint-body b { color: #0d6b6b; }
+.pwa-hint-warn {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: #a2650f;
+  background: #fff4e5;
+  border: 1px solid #f0c48a;
+  border-radius: 8px;
+  padding: 5px 8px;
+}
+
 /* ─────────────  登录  ───────────── */
 .auth {
   position: absolute;

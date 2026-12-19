@@ -14,6 +14,7 @@ import RankingPage from './components/RankingPage'
 import { preloadCues, playCue } from './services/audio'
 import { enqueue, installAutoFlush, pendingCount } from './services/claimQueue'
 import { ScreenWakeLock, type WakeLockStatus } from './services/wakeLock'
+import { shouldShowInstallHint, dismissInstallHint } from './services/pwa'
 import FriendsPage from './components/FriendsPage'
 import MePage from './components/MePage'
 
@@ -91,6 +92,8 @@ export default function App() {
   const [district, setDistrict] = useState<string | null>(null)
   /** 本地待补传的圈数（断网时先存本地） */
   const [pending, setPending] = useState(0)
+  /** iOS Safari 下提示「添加到主屏幕」（iOS 不会自动弹，必须手把手告诉用户） */
+  const [showInstallHint, setShowInstallHint] = useState(false)
 
   const refreshPending = useCallback(() => {
     pendingCount()
@@ -183,6 +186,15 @@ export default function App() {
   // ── 预加载跑步提示音（开跑/结束），避免首次播放有加载延迟
   useEffect(() => {
     if (me) preloadCues()
+  }, [me])
+
+  // ── iOS Safari：提示「添加到主屏幕」
+  //    iOS 不会自动弹安装框，只能在「分享」里手动添加，不提示用户根本不知道
+  useEffect(() => {
+    if (!me) return
+    // 略延迟，避免和首屏渲染/定位抢注意力
+    const t = window.setTimeout(() => setShowInstallHint(shouldShowInstallHint()), 2600)
+    return () => window.clearTimeout(t)
   }, [me])
 
   // ── 定位：进入页面就把地图移到当前位置
@@ -1087,6 +1099,32 @@ export default function App() {
           </div>
         ))}
       </div>
+
+      {/* ── iOS 安装引导 ──
+          iOS 不会自动弹安装框，必须在 Safari 里手动「分享 → 添加到主屏幕」。
+          不提示的话用户根本不知道能装。 */}
+      {showInstallHint && (
+        <div className="pwa-hint">
+          <button
+            className="pwa-hint-close"
+            onClick={() => {
+              dismissInstallHint()
+              setShowInstallHint(false)
+            }}
+            aria-label="关闭"
+          >
+            ×
+          </button>
+          <div className="pwa-hint-title">装到桌面，跑起来更顺</div>
+          <div className="pwa-hint-body">
+            点底部 <b>分享</b> 按钮 → <b>添加到主屏幕</b>，就有独立图标、全屏无地址栏。
+            <br />
+            <span className="pwa-hint-warn">
+              ⚠️ 锁屏后系统会暂停定位（iOS 限制，非 App 问题），跑步时请保持屏幕亮着。
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* ── 抽屉 ── */}
       {sheet && (

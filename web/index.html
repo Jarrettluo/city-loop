@@ -6,9 +6,22 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#0b0f14" />
+    <meta name="theme-color" content="#2fd8d0" />
     <meta name="format-detection" content="telephone=no" />
     <link rel="icon" type="image/svg+xml" href="/runmap/favicon.svg" />
+
+    <!-- PWA：装到主屏幕后独立全屏运行（iOS 上这是唯一能装的方式，Linux 服务器无法编译 .ipa） -->
+    <link rel="manifest" href="/runmap/manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="120x120" href="/runmap/icons/apple-touch-icon-120.png" />
+    <link rel="apple-touch-icon" sizes="152x152" href="/runmap/icons/apple-touch-icon-152.png" />
+    <link rel="apple-touch-icon" sizes="167x167" href="/runmap/icons/apple-touch-icon-167.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/runmap/icons/apple-touch-icon-180.png" />
+    <!-- 不加这个 iOS 会加一层白色顶栏，破坏全屏观感 -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="圈地" />
+
     <title>城市跑图圈地</title>
     <script>
       // 微信内置浏览器会按用户在微信里设置的字体大小整体缩放网页文字，
