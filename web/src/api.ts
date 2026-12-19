@@ -144,7 +144,14 @@ export const api = {
       },
     ),
 
-  runs: (limit = 20) => req<{ ok: boolean; runs: any[] }>(`/runs?limit=${limit}`),
+  runs: (limit = 20, withTrack = false) =>
+    req<{ ok: boolean; runs: any[] }>(
+      `/runs?limit=${limit}${withTrack ? '&with_track=1' : ''}`,
+    ),
+
+  /** 单次跑步详情（含轨迹，供轨迹回放） */
+  runDetail: (runId: string) =>
+    req<{ ok: boolean; run: any }>(`/runs/${runId}`),
 
   // ── 排行榜 ──
   ranking: (scope: 'city' | 'friends' | 'clan', limit = 50) =>

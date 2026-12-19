@@ -114,11 +114,49 @@ export async function registerRunRoutes(app: FastifyInstance) {
     if (!jwt) return reply.code(401).send({ ok: false, error: 'unauthorized' })
     const q = req.query as any
     const limit = Math.min(Number(q.limit ?? 20), 100)
+    /** 是否带上轨迹几何（平均 1.2KB/条，带上也不重；列表页默认不带） */
+    const withTrack = q.with_track === '1' || q.with_track === 'true'
+
     const [rows] = await mysqlPool.query(
       `select id, started_at, ended_at, distance_m, duration_s, point_count, status
+              ${withTrack ? ', track_geojson' : ''}
          from runs where user_id = ? order by started_at desc limit ?`,
       [jwt.sub, limit],
     )
-    return { ok: true, runs: rows }
+
+    const runs = (rows as any[]).map(r => {
+      if (!withTrack) return r
+      // mysql2 对 JSON 列会自动反序列化；字符串形式做兼容
+      let track = r.track_geojson
+      if (typeof track === 'string') {
+        try { track = JSON.parse(track) } catch { track = null }
+      }
+      const { track_geojson, ...rest } = r
+      return { ...rest, track: track ?? null }
+    })
+
+    return { ok: true, runs }
+  })
+
+  /** 单次跑步详情（含轨迹，供轨迹回放） */
+  app.get('/api/runs/:runId', async (req, reply) => {
+    const jwt = userFromRequest(req)
+    if (!jwt) return reply.code(401).send({ ok: false, error: 'unauthorized' })
+    const { runId } = req.params as any
+
+    const [rows] = await mysqlPool.query(
+      `select id, started_at, ended_at, distance_m, duration_s, point_count, status, track_geojson
+         from runs where id = ? and user_id = ?`,
+      [runId, jwt.sub],
+    )
+    const run = (rows as any[])[0]
+    if (!run) return reply.code(404).send({ ok: false, error: 'not_found' })
+
+    let track = run.track_geojson
+    if (typeof track === 'string') {
+      try { track = JSON.parse(track) } catch { track = null }
+    }
+    delete run.track_geojson
+    return { ok: true, run: { ...run, track: track ?? null } }
   })
 }

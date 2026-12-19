@@ -1307,6 +1307,46 @@ table.lb td.amt { text-align: right; font-variant-numeric: tabular-nums; color: 
   color: var(--text);
 }
 .flat-row.static { cursor: default; }
+
+/* ── 出门记录：可展开看轨迹 ── */
+.run-item {
+  margin-bottom: 6px;
+}
+.run-item .run-row {
+  margin-bottom: 0;
+  cursor: pointer;
+}
+.run-item.open .run-row {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  border-bottom-color: transparent;
+}
+.run-caret {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--muted);
+  transition: transform 0.18s ease;
+}
+.run-caret.up {
+  transform: rotate(180deg);
+}
+.run-track {
+  padding: 8px 8px 10px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-top: none;
+  border-radius: 0 0 12px 12px;
+}
+.run-track-loading {
+  height: 190px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 12px;
+  background: #f2f7f6;
+  border-radius: 12px;
+}
 .flat-row .idx {
   min-width: 18px;
   font-size: 12px;

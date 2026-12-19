@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, type User } from '../api'
+import { api, ApiError, type User } from '../api'
 import { formatArea } from '../services/loopEngine'
 import { polygonToHexCells } from '../services/hexGrid'
 import { districtAt } from '../services/geocode'
+import TrackPreview from './TrackPreview'
 import { Icon } from './Icon'
 
 interface Props {
@@ -27,6 +28,10 @@ export default function MePage({ me, center, onToast, onLogout }: Props) {
   const [zones, setZones] = useState<any[]>([])
   const [radius, setRadius] = useState(100)
   const [zoneBusy, setZoneBusy] = useState(false)
+  /** 当前展开的那次跑步（点一下看轨迹） */
+  const [openRun, setOpenRun] = useState<string | null>(null)
+  const [openTrack, setOpenTrack] = useState<any>(null)
+  const [trackLoading, setTrackLoading] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -86,6 +91,31 @@ export default function MePage({ me, center, onToast, onLogout }: Props) {
       onToast('禁地已取消', 'ok')
     } catch {
       onToast('取消失败', 'err')
+    }
+  }
+
+  /** 点一次展开轨迹，再点收起（按需拉，不预加载全部） */
+  async function toggleRun(id: string) {
+    if (openRun === id) {
+      setOpenRun(null)
+      setOpenTrack(null)
+      return
+    }
+
+    setOpenRun(id)
+    setOpenTrack(null)
+    setTrackLoading(true)
+    try {
+      const r = await api.runDetail(id)
+      setOpenTrack(r.run?.track ?? null)
+    } catch (e) {
+      onToast(
+        e instanceof ApiError && e.status === 404 ? '找不到这次记录' : '轨迹加载失败',
+        'err',
+      )
+      setOpenRun(null)
+    } finally {
+      setTrackLoading(false)
     }
   }
 
@@ -213,17 +243,39 @@ export default function MePage({ me, center, onToast, onLogout }: Props) {
           <span className="pg-count">{runs.length} 次</span>
         </div>
         {runs.length === 0 && !loading && <div className="pg-empty">还没有跑步记录</div>}
-        {runs.map((r: any) => (
-          <div className="flat-row static" key={r.id}>
-            <span className="nm">
-              {fmtTime(r.started_at)}
-              <span className="sub">
-                {Math.floor((r.duration_s ?? 0) / 60)} 分钟 · {r.point_count ?? 0} 个点
-              </span>
-            </span>
-            <span className="amt">{((r.distance_m ?? 0) / 1000).toFixed(2)} km</span>
+        {runs.length > 0 && !loading && (
+          <div className="pg-note" style={{ margin: '0 0 8px' }}>
+            点一条看这次的轨迹
           </div>
-        ))}
+        )}
+        {runs.map((r: any) => {
+          const open = openRun === r.id
+          return (
+            <div key={r.id} className={`run-item ${open ? 'open' : ''}`}>
+              <button className="flat-row static run-row" onClick={() => toggleRun(r.id)}>
+                <span className="nm">
+                  {fmtTime(r.started_at)}
+                  <span className="sub">
+                    {Math.floor((r.duration_s ?? 0) / 60)} 分钟 · {r.point_count ?? 0} 个点
+                  </span>
+                </span>
+                <span className="amt">{((r.distance_m ?? 0) / 1000).toFixed(2)} km</span>
+                <span className={`run-caret ${open ? 'up' : ''}`} aria-hidden>
+                  ⌄
+                </span>
+              </button>
+              {open && (
+                <div className="run-track">
+                  {trackLoading ? (
+                    <div className="run-track-loading">轨迹加载中…</div>
+                  ) : (
+                    <TrackPreview track={openTrack} height={190} />
+                  )}
+                </div>
+              )}
+            </div>
+          )
+        })}
       </section>
     </div>
   )
