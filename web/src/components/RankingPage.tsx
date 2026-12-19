@@ -33,6 +33,15 @@ interface ClanRow {
 
 const MEDAL = ['🥇', '🥈', '🥉']
 
+/**
+ * 榜单周期文案。
+ * ⚠️ 原来硬编码「12 月赛季」，到 1 月就显示错的月份。
+ * 而赛季重置尚未实现，所以不能说「本季」——榜单实际算的是历史累计面积。
+ */
+function seasonLabel(now = new Date()): string {
+  return `${now.getMonth() + 1} 月`
+}
+
 /** 领奖台：左2 中1 右3 */
 function podiumOrder<T>(list: T[]): (T | null)[] {
   return [list[1] ?? null, list[0] ?? null, list[2] ?? null]
@@ -149,7 +158,7 @@ export default function RankingPage({ me, onToast, onOpenUser }: Props) {
         </button>
       </div>
 
-      <div className="rk-season">12 月赛季</div>
+      <div className="rk-season">{seasonLabel()}累计榜</div>
 
       {/* 城市 / 好友 / 跑团 */}
       <div className="rk-scope">
@@ -258,7 +267,7 @@ export default function RankingPage({ me, onToast, onOpenUser }: Props) {
         )}
       </div>
 
-      <div className="rk-note">榜单只算本赛季领地。</div>
+      <div className="rk-note">榜单按累计圈地面积排名（赛季重置开发中）。</div>
 
       {/* 列表标题 + 操作 */}
       <div className="rk-list-head">
