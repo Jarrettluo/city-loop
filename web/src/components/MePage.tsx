@@ -3,6 +3,7 @@ import { api, ApiError, type User } from '../api'
 import { formatArea } from '../services/loopEngine'
 import { polygonToHexCells } from '../services/hexGrid'
 import { districtAt } from '../services/geocode'
+import { userColorStyle } from '../services/color'
 import TrackPreview from './TrackPreview'
 import { Icon } from './Icon'
 
@@ -132,7 +133,7 @@ export default function MePage({ me, center, onToast, onLogout }: Props) {
     <div className="pg">
       {/* 个人信息头 */}
       <header className="pg-profile">
-        <div className="pf-avatar" style={{ background: me.color }}>
+        <div className="pf-avatar" style={userColorStyle(me.color, 2.5)}>
           {(me.nickname || '?').slice(0, 1)}
         </div>
         <div className="pf-main">

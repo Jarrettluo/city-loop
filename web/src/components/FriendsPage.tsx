@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, type User } from '../api'
 import { formatArea } from '../services/loopEngine'
+import { userColorStyle } from '../services/color'
 import { Icon } from './Icon'
 import { ClanIcon, CLAN_ICONS, CLAN_ICON_LABELS, type ClanIconId } from './ClanIcon'
 
@@ -207,7 +208,7 @@ export default function FriendsPage({ me, onToast, onOpenUser }: Props) {
             </div>
             {results.map(u => (
               <div className="list-row" key={u.id}>
-                <span className="dot" style={{ background: u.color }}>
+                <span className="dot" style={userColorStyle(u.color)}>
                   {(u.nickname || '?').slice(0, 1)}
                 </span>
                 <span className="nm">{u.nickname}</span>

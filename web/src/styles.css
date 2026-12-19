@@ -1071,8 +1071,10 @@ table.lb td.amt { text-align: right; font-variant-numeric: tabular-nums; color: 
   place-items: center;
   font-size: 18px;
   font-weight: 800;
-  color: #0a3b3f;
-  background: rgba(255, 255, 255, 0.9);
+  /* 底部色与字色由内联样式决定（tint 浅底 + 深墨水），
+     这里只给一个安全兜底，避免未传色时变成透明块 */
+  color: var(--text);
+  background: #f2f7f6;
 }
 .rk-avatar.clan {
   /* 跑团标识是自绘 SVG：按容器比例缩放，不再用 emoji 的 font-size 技巧 */
@@ -1164,6 +1166,10 @@ table.lb td.amt { text-align: right; font-variant-numeric: tabular-nums; color: 
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
+/* 用户色小圆点：配色由 userColorStyle() 内联注入
+ *（浅色调底 + 深墨水字 + 原色内描边）。
+ * ⚠️ 不要在这里写 border：原来那条白色描边在浅色底上完全看不见，
+ *    还会和内联的 inset 色环叠成"双层脏边"。 */
 .rk-dot {
   flex: 0 0 auto;
   width: 28px;
@@ -1173,10 +1179,16 @@ table.lb td.amt { text-align: right; font-variant-numeric: tabular-nums; color: 
   place-items: center;
   font-size: 12px;
   font-weight: 800;
-  color: #0a3b3f;
-  border: 2px solid rgba(255, 255, 255, 0.9);
+  color: var(--text);
+  border: none;
 }
-.rk-dot.clan { font-size: 17px; line-height: 1; background: #eef5f3; }
+.rk-dot.clan {
+  font-size: 17px;
+  line-height: 1;
+  background: #eef5f3;
+  color: #2c6b6b;
+  box-shadow: inset 0 0 0 1.5px rgba(44, 107, 107, 0.18);
+}
 .rk-nm {
   flex: 1;
   min-width: 0;
@@ -1461,7 +1473,8 @@ table.lb td.amt { text-align: right; font-variant-numeric: tabular-nums; color: 
   place-items: center;
   font-size: 12.5px;
   font-weight: 800;
-  color: #0a3b3f;
+  /* 配色由 userColorStyle() 注入：浅底 + 深字 + 原色描边 */
+  color: var(--text);
 }
 .flat-row .dot.clan {
   background: #eef5f3;
@@ -1618,7 +1631,8 @@ table.lb td.amt { text-align: right; font-variant-numeric: tabular-nums; color: 
   place-items: center;
   font-size: 22px;
   font-weight: 900;
-  color: #06343a;
+  /* 配色由 userColorStyle() 注入 */
+  color: var(--text);
 }
 .pf-main { flex: 1; min-width: 0; }
 .pf-name {

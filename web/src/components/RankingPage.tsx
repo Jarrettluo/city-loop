@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, type User } from '../api'
 import { formatArea } from '../services/loopEngine'
+import { userColorStyle, tint, INK_DARK } from '../services/color'
 import { Icon } from './Icon'
 import RankBadge from './RankBadge'
 import { ClanIcon, CLAN_ICONS, CLAN_ICON_LABELS, type ClanIconId } from './ClanIcon'
@@ -210,7 +211,11 @@ export default function RankingPage({ me, onToast, onOpenUser }: Props) {
                 <>
                   <button
                     className="rk-avatar"
-                    style={{ borderColor: u.color || '#8fb3c7', background: `${u.color}22` }}
+                    style={{
+                      borderColor: u.color || '#8fb3c7',
+                      background: tint(u.color || '#8ba09c', 0.72),
+                      color: INK_DARK,
+                    }}
                     onClick={() => onOpenUser(u.user_id)}
                   >
                     {(u.nickname || '?').slice(0, 1)}
@@ -235,10 +240,7 @@ export default function RankingPage({ me, onToast, onOpenUser }: Props) {
         {myRow ? (
           <>
             <span className="rk-rank">{myRow.rank}</span>
-            <span
-              className="rk-dot"
-              style={{ background: myRow.color || '#8fb3c7' }}
-            >
+            <span className="rk-dot" style={userColorStyle(myRow.color)}>
               {scope === 'clan' ? (
                 <ClanIcon id={myRow.emoji} size={17} strokeWidth={2} />
               ) : (
@@ -298,7 +300,7 @@ export default function RankingPage({ me, onToast, onOpenUser }: Props) {
           </div>
           {results.map(u => (
             <div className="rk-row" key={u.id}>
-              <span className="rk-dot" style={{ background: u.color }}>
+              <span className="rk-dot" style={userColorStyle(u.color)}>
                 {(u.nickname || '?').slice(0, 1)}
               </span>
               <span className="rk-nm">{u.nickname}</span>
@@ -384,7 +386,7 @@ export default function RankingPage({ me, onToast, onOpenUser }: Props) {
               <span className="rk-rank">
                 <RankBadge rank={u.rank} size={22} />
               </span>
-              <span className="rk-dot" style={{ background: u.color }}>
+              <span className="rk-dot" style={userColorStyle(u.color)}>
                 {(u.nickname || '?').slice(0, 1)}
               </span>
               <span className="rk-nm">

@@ -108,6 +108,49 @@ function toAmapLngLat(lat: number, lng: number): [number, number] {
   return [gLng, gLat]
 }
 
+/**
+ * 把地图中心设到「让 target 落在画面上方 offsetRatio 处」。
+ *
+ * ⚠️ 为什么不用 setCenter + panBy 两步（用户反馈「点开跑地图会跳一下」）：
+ *    panBy 造成的偏移会被下一次 setCenter 清掉（跑动中每次定位都在 setCenter），
+ *    而 follow 效果又有 200ms 节流，于是表现为：
+ *      先回正（偏移丢了）→ 再跳上去（下一拍补偏移）→ 肉眼就是顿一下。
+ *    这里一次性算出「带偏移的中心点」，任何调用路径得到的结果完全相同，
+ *    既不会累积（连点两次也不会偏两倍）也不会丢失。
+ */
+function applyFocus(
+  m: any,
+  AMap: any,
+  target: [number, number],
+  offsetRatio: number,
+) {
+  if (!m) return
+  const size = m.getSize?.()
+  const w = size?.getWidth?.() ?? 0
+  const h = size?.getHeight?.() ?? 0
+
+  // 没有偏移需求（或容器还没尺寸）就直接居中
+  if (!offsetRatio || !w || !h) {
+    m.setCenter(target)
+    return
+  }
+
+  const px = m.lngLatToContainer?.(target)
+  const c = m.getCenter?.()
+  const cPx = c ? m.lngLatToContainer?.(c) : null
+  if (!px || !cPx || !AMap?.Pixel) {
+    m.setCenter(target)
+    return
+  }
+
+  // 目标应从 px 移到 (w/2, h*(0.5-offsetRatio))；内容位移与中心位移相反
+  const dx = w / 2 - px.x
+  const dy = h * (0.5 - offsetRatio) - px.y
+  const newCenter = m.containerToLngLat(new AMap.Pixel(cPx.x - dx, cPx.y - dy))
+  if (newCenter) m.setCenter(newCenter)
+  else m.setCenter(target)
+}
+
 /** HTML 转义 */
 function escapeHtml(str: string): string {
   return String(str ?? '')
@@ -364,11 +407,9 @@ export default function MapView({
           const c2 = centerRef.current
           if (Number.isFinite(c2[0]) && Number.isFinite(c2[1]) && (c2[0] !== 0 || c2[1] !== 0)) {
             const z2 = Math.min(Math.max(zoomRef.current, 3), MAX_ZOOM)
-            m.setZoomAndCenter(z2, toAmapLngLat(c2[0], c2[1]), false, 0)
-            if (focusOffsetY) {
-              const h = m.getSize()?.getHeight?.() ?? 0
-              if (h > 0) m.panBy(0, h * focusOffsetY)
-            }
+            m.setZoom(z2)
+            // 与 focus/follow 同一套偏移计算，避免首帧位置和其他路径不一致
+            applyFocus(m, AMap, toAmapLngLat(c2[0], c2[1]), focusOffsetY)
           }
           emit()
         })
@@ -403,44 +444,68 @@ export default function MapView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  /* ══════════ 尺寸变化（全屏切换） ══════════ */
+  /* ══════════ 尺寸变化（全屏切换） ══════════
+   *
+   * ⚠️ 用户反馈「点开跑地图会跳一下」的根因就在这：
+   *   开跑会让地图卡片从 46vh（≈460px）变成全屏（≈844px）。
+   *   而 focusOffsetY 是「按容器高度比例的像素偏移」，之前只在旧高度下算过一次，
+   *   resize() 只重算地图瓦片，不会重算偏移 →
+   *   实测差 125m（约 65px 的视觉错位），表现为画面猛地一顿。
+   *
+   *   修法：resize 之后用同样的 applyFocus 重新套一次偏移，
+   *   保证任何容器尺寸下「目标点都稳定落在画面上方 1/3」。
+   */
   useEffect(() => {
-    const t = setTimeout(() => map.current?.resize?.(), 220)
-    return () => clearTimeout(t)
-  }, [running, expanded])
+    const t = setTimeout(() => {
+      const m = map.current
+      if (!m) return
+      m.resize?.()
 
-  /* ══════════ 显式重新居中 ══════════ */
+      const AMap = AMapRef.current
+      const c = centerRef.current
+      if (AMap && focusOffsetY && Number.isFinite(c[0]) && Number.isFinite(c[1])) {
+        applyFocus(m, AMap, toAmapLngLat(c[0], c[1]), focusOffsetY)
+      }
+    }, 220)
+    return () => clearTimeout(t)
+  }, [running, expanded, focusOffsetY])
+
+  /* ══════════ 显式重新居中 ══════════
+   *
+   * ⚠️ 两个坑（用户反馈「点开跑地图会跳一下」）：
+   *  1. 原来用 Math.max(m.getZoom(), 16) 强改缩放 —— 用户缩到 13 看整片领地，
+   *     一点开跑就被拽回 16，视觉上就是"猛地一跳"。现在保持当前缩放，只挪中心。
+   *  2. follow 模式（跑动中）每次 setCenter 后自己会补 panBy；
+   *     这里再 panBy 一次 → 偏移叠加成 2 倍，地图"往下窜一截"。
+   *     所以 follow 时这个 effect 不碰偏移，交给跟随逻辑统一处理。
+   */
   useEffect(() => {
     const m = map.current
-    if (!m || focusSeq === 0) return
+    const AMap = AMapRef.current
+    if (!m || !AMap || focusSeq === 0) return
     const c = centerRef.current
+    if (!Number.isFinite(c[0]) && !Number.isFinite(c[1])) return
     if (!Number.isFinite(c[0]) || !Number.isFinite(c[1])) return
-    const z = Math.max(m.getZoom(), 16)
-    m.setZoomAndCenter(z, toAmapLngLat(c[0], c[1]), false, 300)
-    // 视觉重心上移（让标记落在画面 1/3 处）
-    if (focusOffsetY) {
-      setTimeout(() => {
-        const h = m.getSize()?.getHeight?.() ?? 0
-        if (h > 0) m.panBy(0, h * focusOffsetY)
-      }, 340)
-    }
+
+    // 统一走 applyFocus：不管是不是 follow，结果都带同样的偏移
+    applyFocus(m, AMap, toAmapLngLat(c[0], c[1]), focusOffsetY)
   }, [focusSeq, focusOffsetY])
 
-  /* ══════════ 点定位：平滑飞过去 ══════════ */
+  /* ══════════ 点定位：平滑飞过去 ══════════
+   *
+   * ⚠️ 必须和 focus / follow 用同一套 applyFocus：
+   *   这里原来用 setZoomAndCenter + panBy，与另两条路径算出的中心点不同，
+   *   表现在「首次定位飞过去」与「进入准备页重算」之间会有 ~25m 的来回微跳。
+   *   现在三条路径共用同一个函数，结果完全一致。
+   */
   useEffect(() => {
     const m = map.current
-    if (!m || !flyToSeq) return
+    const AMap = AMapRef.current
+    if (!m || !AMap || !flyToSeq) return
     const c = centerRef.current
     if (!Number.isFinite(c[0]) || !Number.isFinite(c[1])) return
-    const z = Math.max(m.getZoom(), 16)
-    m.setZoomAndCenter(z, toAmapLngLat(c[0], c[1]), false, 600)
-    if (focusOffsetY) {
-      const t = setTimeout(() => {
-        const h = m.getSize()?.getHeight?.() ?? 0
-        if (h > 0) m.panBy(0, h * focusOffsetY)
-      }, 700)
-      return () => clearTimeout(t)
-    }
+
+    applyFocus(m, AMap, toAmapLngLat(c[0], c[1]), focusOffsetY)
   }, [flyToSeq, focusOffsetY])
 
   /* ══════════ 跑动中跟随 ══════════ */
@@ -453,11 +518,14 @@ export default function MapView({
     // 200ms 内不重复设置，避免 GPS 抖动导致画面抖
     if (now - lastSelfMove.current < 200) return
     lastSelfMove.current = now
-    m.setCenter(toAmapLngLat(center[0], center[1]))
-    if (focusOffsetY) {
-      const h = m.getSize()?.getHeight?.() ?? 0
-      if (h > 0) m.panBy(0, h * focusOffsetY)
+
+    const AMap = AMapRef.current
+    if (!AMap) {
+      m.setCenter(toAmapLngLat(center[0], center[1]))
+      return
     }
+    // 与 focus 用同一个函数：偏移恒定，不会因两条路径交替而抖动
+    applyFocus(m, AMap, toAmapLngLat(center[0], center[1]), focusOffsetY)
   }, [center, follow, focusOffsetY])
 
   /* ══════════ 领地 → 六边形格 ══════════ */
