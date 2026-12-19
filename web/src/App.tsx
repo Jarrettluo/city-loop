@@ -17,6 +17,13 @@ import { ScreenWakeLock, type WakeLockStatus } from './services/wakeLock'
 import { shouldShowInstallHint, dismissInstallHint } from './services/pwa'
 import FriendsPage from './components/FriendsPage'
 import MePage from './components/MePage'
+import { isRunRoute, pushRunRoute, replaceHomeRoute, onRouteChange } from './services/route'
+import {
+  saveRunSession,
+  loadRunSession,
+  clearRunSession,
+  type PersistedRun,
+} from './services/runSession'
 
 type Phase = 'idle' | 'ready' | 'running' | 'simulating'
 type View = 'map' | 'feed' | 'ranking' | 'friends' | 'me'
@@ -65,6 +72,8 @@ function cellsFromArea(areaM2: number): number {
 export default function App() {
   const [me, setMe] = useState<User | null>(null)
   const [booting, setBooting] = useState(true)
+  /** 当前是否在独立跑步路由（/runmap/run）。主页与跑步页是两条真实 URL，刷新不丢 */
+  const [routeRun, setRouteRun] = useState(() => isRunRoute())
 
   const [view, setView] = useState<View>('map')
   const [center, setCenter] = useState<[number, number]>(DEFAULT_CENTER)
@@ -143,9 +152,19 @@ export default function App() {
   const lastFetch = useRef(0)
   /** 视口查询的末尾防抖定时器 */
   const fetchDebounce = useRef<number | null>(null)
+  /** 跑步中会话落盘节流（每 5 秒一次，避免每个 GPS 点都写 localStorage） */
+  const persistTs = useRef(0)
+  /**
+   * persistSession 的 ref 代理。
+   * handlePoint 定义在 persistSession 之前（且被 useCallback 缓存），
+   * 直接引用会有「先定义后使用」的循环依赖问题；用 ref 就能既保持依赖链干净，
+   * 又保证调到的永远是最新那个闭包（否则 claimCount/gapCount 会写在旧值上）。
+   */
+  const persistSessionRef = useRef<(p: 'ready' | 'running') => void>(() => {})
 
   const inRun = phase === 'running' || phase === 'simulating'
-  const fullMap = phase === 'ready' || phase === 'running' || phase === 'simulating'
+  /** 跑步页是全屏的（独立路由） */
+  const fullMap = routeRun
   const running = inRun
 
   /** 配速：分'秒"/km；距离太短不显示 */
@@ -186,6 +205,80 @@ export default function App() {
   // ── 预加载跑步提示音（开跑/结束），避免首次播放有加载延迟
   useEffect(() => {
     if (me) preloadCues()
+  }, [me])
+
+  /* ── 路由监听：浏览器前进/后退要同步页面状态 ──
+   *
+   * 典型场景：用户在跑步页点浏览器「后退」回到主页，
+   * 此时必须停掉 GPS 并退出跑步状态，否则地图会继续在后台记录。
+   */
+  useEffect(() => {
+    return onRouteChange(onRun => {
+      if (onRun) return
+      // 路由变回主页 → 退出跑步页（保留已圈的地，不提交本次跑步）
+      setRouteRun(false)
+      gps.current.stop()
+      recording.current = false
+      setPhase('idle')
+      clearRunSession()
+      void wakeLock.current.release()
+    })
+  }, [])
+
+  /* ── 刷新恢复：直接打开 /runmap/run 或刷新时，把上次会话接上 ──
+   *
+   * ⚠️ 只在确实有未结束的会话时恢复，且不自动开始新一轮跑步。
+   *    如果恢复后以为是「正在跑」但 GPS 已经断了很久，
+   *    会凭空多算一大段距离；所以恢复后一律回到 ready，让用户确认再开跑。
+   */
+  useEffect(() => {
+    if (!me) return
+    if (!isRunRoute()) return
+
+    const s = loadRunSession()
+    setRouteRun(true)
+
+    if (s && s.segments.length > 0) {
+      // 接上轨迹（用于画线和里程），但不自动继续记录
+      engine.current.restore(
+        s.segments.map(seg => seg.map(p => ({ lng: p.lng, lat: p.lat, t: p.t }))),
+      )
+      setTrail(
+        engine.current.trailSegments.map(seg =>
+          seg.map(q => [q.lat, q.lng] as [number, number]),
+        ),
+      )
+      setDistance(engine.current.totalLength)
+      setClaimCount(s.claimCount ?? 0)
+      setGapCount(s.gapCount ?? 0)
+      startedAt.current = s.startedAt
+      runId.current = s.runId
+      toast('已恢复上次的跑步记录，点「开跑」继续', 'ok')
+    }
+
+    // 无论是新进入还是恢复，都先停到 ready 阶段搜星
+    setPhase('ready')
+    setFocusSeq(n => n + 1)
+
+    const tracker = gps.current
+    let firstFix = true
+    tracker.onPoint = (p: GpsPoint) => {
+      setGpsFixed(true)
+      setHasFix(true)
+      if (firstFix) {
+        firstFix = false
+        setCenter([p.lat, p.lng])
+        setFlyToSeq(n => n + 1)
+      }
+      if (recording.current) handlePoint({ lng: p.lng, lat: p.lat, t: p.t })
+    }
+    tracker.onError = (kind: GpsErrorKind, msg: string) => {
+      if (kind === 'denied') setGpsState('denied')
+      toast(msg, 'err')
+    }
+    tracker.onSpeedViolation = () => toast('速度超过 20km/h，这一圈不算数', 'err')
+    tracker.start()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me])
 
   // ── iOS Safari：提示「添加到主屏幕」
@@ -455,6 +548,14 @@ export default function App() {
         api.ping(runId.current, { lng: p.lng, lat: p.lat, t: p.t }).catch(() => {})
       }
 
+      /* 定期落盘会话（5 秒一次）：刷新 / 进程被杀后能恢复轨迹。
+         不在每个点都写：1Hz 的 GPS 下每秒写一次 localStorage 会掉帧。 */
+      const nowMs = Date.now()
+      if (nowMs - persistTs.current > 5000) {
+        persistTs.current = nowMs
+        persistSessionRef.current('running')
+      }
+
       if (!loop) return
 
       const feature = loopToPolygon(loop)
@@ -523,17 +624,49 @@ export default function App() {
     [loadTerritories, loadEvents, loadClanTerritory, toast, refreshPending],
   )
 
-  // ── 进入准备页（先搜星，不记录轨迹）
+  /** 把当前跑步会话写进 localStorage（刷新/被杀后能恢复） */
+  const persistSession = useCallback(
+    (p: 'ready' | 'running') => {
+      const segments = engine.current.allTimedSegments.map(seg =>
+        seg.map(q => ({ lng: q.lng, lat: q.lat, t: q.t })),
+      )
+      saveRunSession({
+        v: 1,
+        runId: runId.current,
+        phase: p,
+        startedAt: startedAt.current || Date.now(),
+        distance: engine.current.totalLength,
+        claimCount,
+        gapCount,
+        segments,
+        savedAt: Date.now(),
+      })
+    },
+    [claimCount, gapCount],
+  )
+
+  // 每次渲染同步一次，确保 handlePoint 里调到的是带最新计数的版本
+  persistSessionRef.current = persistSession
+
+  // ── 进入跑步页（独立路由 /runmap/run，先搜星、不记录轨迹）
   function enterReady() {
     engine.current.reset()
     setTrail([])
     setDistance(0)
     setElapsed(0)
     setClaimCount(0)
+    setGapCount(0)
+    setLastRun(null)
     setGpsFixed(false)
     recording.current = false
+    lastPoint.current = null
     setPhase('ready')
+    setRouteRun(true)
+    pushRunRoute()
     setFocusSeq(s => s + 1)
+
+    // 先落一份 ready 会话：刷新后能回到这个页面（而不是去主页）
+    persistSession('ready')
 
     const tracker = gps.current
     let firstFix = true
@@ -582,6 +715,11 @@ export default function App() {
     recording.current = true
     setPhase('running')
     setFocusSeq(s => s + 1)
+
+    // 跑步页仍是独立路由（刷新后能恢复到「正在跑」）
+    setRouteRun(true)
+    pushRunRoute()
+    persistSession('running')
 
     /* ── 申请屏幕常亮 ──
        浏览器没有真后台定位，锁屏就会停报 GPS。
@@ -680,17 +818,63 @@ export default function App() {
     }
 
     if (finish) {
-      // 留在准备页，把本轮成绩挂上去（不跳新页面）
+      // 留在跑步页，把本轮成绩挂上去（顶部有退出按钮，看完再走）
       setLastRun({ distanceM: distM, durationS: durS, pace, claims, areaGained: distM })
       setPhase('ready')
       setDistance(0)
       setElapsed(0)
       setClaimCount(0)
+      clearRunSession()
     } else {
+      /* 取消：直接回主页。
+         ⚠️ 不能只把 phase 设为 idle——现在跑步页是独立路由，
+         只改 phase 会停在一个「既不是跑步页也不是主页」的空白页。 */
+      clearRunSession()
       setPhase('idle')
       setLastRun(null)
+      setRouteRun(false)
+      replaceHomeRoute()
+      setView('map')
+      setExpanded(false)
     }
     setTimeout(() => loadTerritories(), 300)
+  }
+
+  /**
+   * 跑步页左上角退出。
+   *
+   * 两种形态：
+   *  - 正在跑（recording）→ 按「结束」处理：保存轨迹、提交结算，再回主页
+   *  - 还在准备页 → 直接退出，当前还没产生任何轨迹
+   */
+  function exitRunPage() {
+    const wasRunning = recording.current
+    const km = (engine.current.totalLength / 1000).toFixed(2)
+    const claims = claimCount
+
+    if (wasRunning) {
+      stopRun(true)
+      toast(`本次跑了 ${km} km，圈下 ${claims} 块地`, 'ok')
+    } else {
+      gps.current.stop()
+      recording.current = false
+    }
+
+    // 离开跑步页：清会话、路由回主页（replace 避免后退又回到跑步页）
+    clearRunSession()
+    setPhase('idle')
+    setLastRun(null)
+    setRouteRun(false)
+    replaceHomeRoute()
+    setView('map')
+    setExpanded(false)
+    void wakeLock.current.release()
+
+    setTimeout(() => {
+      loadTerritories()
+      loadEvents()
+      loadClanTerritory()
+    }, 300)
   }
 
   /** 卡片右上角「我的领地」→ 回首页并把地图全屏 */
@@ -921,8 +1105,9 @@ export default function App() {
         )}
       </div>
 
-      {/* ── 底部 dock：四格带文字 + 中间纯图标 ── */}
-      {phase !== 'running' && phase !== 'simulating' && (
+      {/* ── 底部 dock：四格带文字 + 中间纯图标 ──
+          跑步页是独立路由，不显示底部导航（靠左上角退出） */}
+      {!routeRun && phase !== 'running' && phase !== 'simulating' && (
         <nav className="tabbar">
           <button
             className={`tab ${view === 'map' && phase === 'idle' ? 'active' : ''}`}
@@ -977,11 +1162,35 @@ export default function App() {
         </nav>
       )}
 
+      {/* ── 跑步页左上角退出 ──
+          分两种放置方式（叠加会撞车，截图里实测过）：
+          - 跑动中：左上角是空的，用固定定位单独浮着
+          - 准备页：左上角已经有 GPS 胶囊，必须并进 ready-top 行内，
+            否则绝对定位会直接盖在「GPS 已定位」上面（真踩过） */}
+      {routeRun && (phase === 'running' || phase === 'simulating') && (
+        <button
+          className="run-exit"
+          onClick={() => exitRunPage()}
+          aria-label="结束跑步并返回"
+        >
+          <Icon.ChevronLeft />
+          <span>结束</span>
+        </button>
+      )}
+
       {/* ── 准备页：开跑圈地（也承接「刚跑完」的成绩展示） ── */}
       {phase === 'ready' && (
         <div className="ready-layer">
-          {/* 顶部：左 GPS 状态，右 定位按钮 */}
+          {/* 顶部：左「退出」+ GPS 状态，右 定位按钮 */}
           <div className="ready-top">
+            <button
+              className="run-exit inline"
+              onClick={() => exitRunPage()}
+              aria-label="返回主页"
+            >
+              <Icon.ChevronLeft />
+              <span>退出</span>
+            </button>
             <span className={`gps-chip ${gpsFixed ? 'on' : ''}`}>
               <i className="gps-dot" />
               {gpsFixed ? 'GPS 已定位' : 'GPS 搜星中'}
@@ -1082,11 +1291,10 @@ export default function App() {
               </div>
             </div>
           </div>
-          <div className="run-actions">
-            <button className="danger grow" onClick={() => stopRun(true)}>
-              结束
-            </button>
-            <button onClick={() => stopRun(false)}>取消</button>
+          {/* 底部只留「作废」：结束跑步的唯一入口是左上角（避免两个「结束」重复）
+              作废 = 不保存这条轨迹直接回主页 */}
+          <div className="run-actions secondary">
+            <button onClick={() => stopRun(false)}>作废本次</button>
           </div>
         </>
       )}

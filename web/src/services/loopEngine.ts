@@ -8,6 +8,16 @@
 import { LoopDetector, type DetectedLoop, type LoopOptions } from '../lib/tsmaps/loop'
 import { multiPolygonArea } from '../lib/tsmaps/area'
 import { prepareClaim } from '../lib/tsmaps/validate'
+import { haversineM } from './gpsTracker'
+
+/** 一段轨迹的长度（米）；恢复历史分段时用来累计里程 */
+function pathLen(pts: { lng: number; lat: number }[]): number {
+  let sum = 0
+  for (let i = 1; i < pts.length; i++) {
+    sum += haversineM(pts[i - 1].lng, pts[i - 1].lat, pts[i].lng, pts[i].lat)
+  }
+  return sum
+}
 
 export type { DetectedLoop }
 
@@ -129,6 +139,32 @@ export class LoopEngine {
     this.lastLoopTrack = []
     // 关键：清空检测器轨迹。不清的话断点会被当成一条真实线段参与闭环判定
     this.detector.reset()
+  }
+
+  /**
+   * 从持久化数据恢复轨迹（刷新 / 进程被杀后重新进跑步页）。
+   *
+   * 做法：除最后一段外全部当作「已结束的段」压进 done，
+   * 最后一段重新喂给检测器——这样闭环检测、里程累计都能接着算，
+   * 不会因为刷新而丢掉「这一圈还没闭合」的上下文。
+   */
+  restore(segments: TimedPoint[][]): void {
+    this.reset()
+    if (!segments.length) return
+
+    const clean = segments.filter(s => Array.isArray(s) && s.length >= 2)
+    if (!clean.length) return
+
+    const last = clean[clean.length - 1]
+    // 前面几段当作已结束（只用于绘制，不参与闭环判定）
+    for (let i = 0; i < clean.length - 1; i++) {
+      this.done.push(clean[i])
+      this.accumulated += pathLen(clean[i])
+    }
+    // 最后一段重新喂进检测器，保持「当前圈未闭合」的语义
+    for (const p of last) {
+      this.push(p.lng, p.lat, p.t)
+    }
   }
 
   /**
