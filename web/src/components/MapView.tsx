@@ -21,7 +21,12 @@ interface Props {
   center: [number, number]
   zoom: number
   territories: TerritoryShape[]
-  trail: [number, number][]
+  /**
+   * 轨迹段（每条都是一段连续奔跑）。
+   * ⚠️ 必须是多段：定位中断（锁屏/切后台/进隧道）后要断开，
+   *    否则地图上会出现一条根本没跑过的直线。
+   */
+  trail: [number, number][][]
   preview: any | null
   selfId?: string | null
   follow: boolean
@@ -277,7 +282,7 @@ export default function MapView({
   /** 每个用户一个 Polygon（多环，比每格一个快很多） */
   /** 每个用户可能对应多个轮廓（不相连的领地），所以存数组 */
   const layers = useRef<Map<string, any[]>>(new Map())
-  const trailLine = useRef<any>(null)
+  const trailLine = useRef<any[]>([])
   const previewGroup = useRef<any[]>([])
   const meMarker = useRef<any>(null)
   const clanPoly = useRef<any>(null)
@@ -391,7 +396,7 @@ export default function MapView({
       layers.current.clear()
       avatarMarkers.current.clear()
       previewGroup.current = []
-      trailLine.current = null
+      trailLine.current = []
       meMarker.current = null
       clanPoly.current = null
     }
@@ -593,9 +598,18 @@ export default function MapView({
     const AMap = AMapRef.current
     if (!m || !AMap) return
 
-    const path = trail.map(([lat, lng]) => toAmapLngLat(lat, lng))
-    if (!trailLine.current) {
-      trailLine.current = new AMap.Polyline({
+    const prev: any[] = trailLine.current ?? []
+    const next: any[] = []
+
+    trail.forEach((seg, idx) => {
+      const path = seg.map(([lat, lng]) => toAmapLngLat(lat, lng))
+      const line = prev[idx]
+      if (line) {
+        line.setPath(path)
+        next.push(line)
+        return
+      }
+      const created = new AMap.Polyline({
         path,
         strokeColor: '#11b3c9',
         strokeWeight: 4.5,
@@ -604,10 +618,15 @@ export default function MapView({
         lineCap: 'round',
         zIndex: 150,
       })
-      trailLine.current.setMap(m)
-    } else {
-      trailLine.current.setPath(path)
+      created.setMap(m)
+      next.push(created)
+    })
+
+    // 段数变少（很少见：只有重置时）→ 把多余的线摘掉
+    for (let i = trail.length; i < prev.length; i++) {
+      prev[i]?.setMap?.(null)
     }
+    trailLine.current = next
   }, [trail])
 
   /* ══════════ 闭环预览（绿色格子） ══════════ */

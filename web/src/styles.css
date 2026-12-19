@@ -468,6 +468,36 @@ input:focus { border-color: var(--accent); background: #fff; }
 .run-hud .v { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--text); }
 .run-hud .k { font-size: 10px; color: var(--muted); margin-top: 3px; letter-spacing: 0.05em; }
 
+/* 屏幕常亮状态提示（浏览器没有真后台定位，这是唯一保命手段） */
+.wake-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 8px 0 2px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.wake-chip.on {
+  background: #e6faf8;
+  border: 1px solid #9fe4dd;
+  color: #0d6b6b;
+}
+.wake-chip.warn {
+  background: #fff4e5;
+  border: 1px solid #f0c48a;
+  color: #a2650f;
+}
+.wake-chip .wake-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
 .run-actions {
   position: fixed;
   left: 12px;
@@ -874,35 +904,6 @@ table.lb td.amt { text-align: right; font-variant-numeric: tabular-nums; color: 
 .rk {
   padding: 4px 2px 8px;
 }
-
-/* 领地赛 / 地标竞速 */
-.rk-tabs {
-  display: flex;
-  gap: 22px;
-  padding: 6px 6px 10px;
-  border-bottom: 1px solid rgba(227, 239, 236, 0.9);
-}
-.rk-tab {
-  position: relative;
-  background: none;
-  padding: 6px 0;
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--muted);
-  border-radius: 0;
-}
-.rk-tab.active { color: var(--text); }
-.rk-tab.active::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -11px;
-  height: 3px;
-  border-radius: 2px;
-  background: linear-gradient(90deg, #2fd8d0, #43c8f0);
-}
-.rk-tab:disabled { opacity: 0.45; }
 
 .rk-season {
   margin: 12px 6px 10px;

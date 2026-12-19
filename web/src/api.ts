@@ -127,11 +127,22 @@ export const api = {
       body: JSON.stringify({ point }),
     }),
 
-  finishRun: (runId: string, track: { lng: number; lat: number; t?: number }[], duration_s: number) =>
-    req<{ ok: boolean; distance_m: number; point_count: number }>(`/runs/${runId}/finish`, {
-      method: 'POST',
-      body: JSON.stringify({ track, duration_s }),
-    }),
+  /**
+   * 结束跑步。传多段轨迹（segments）：定位中断后必须断开，
+   * 拼成单条会把断点连成直线，存下根本没跑过的路径。
+   */
+  finishRun: (
+    runId: string,
+    segments: { lng: number; lat: number; t?: number }[][],
+    duration_s: number,
+  ) =>
+    req<{ ok: boolean; distance_m: number; point_count: number; segments: number }>(
+      `/runs/${runId}/finish`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ segments, duration_s }),
+      },
+    ),
 
   runs: (limit = 20) => req<{ ok: boolean; runs: any[] }>(`/runs?limit=${limit}`),
 

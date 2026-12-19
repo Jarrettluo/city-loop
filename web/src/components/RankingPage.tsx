@@ -150,14 +150,7 @@ export default function RankingPage({ me, onToast, onOpenUser }: Props) {
 
   return (
     <div className="rk">
-      {/* 圈地赛 / 地标竞速 */}
-      <div className="rk-tabs">
-        <button className="rk-tab active">圈地赛</button>
-        <button className="rk-tab" disabled title="即将上线">
-          地标竞速
-        </button>
-      </div>
-
+      {/* 榜单标题（原「地标竞速」是照参考图抄的占位，无任何实现，已移除） */}
       <div className="rk-season">{seasonLabel()}累计榜</div>
 
       {/* 城市 / 好友 / 跑团 */}

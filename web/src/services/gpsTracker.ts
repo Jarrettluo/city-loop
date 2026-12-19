@@ -26,6 +26,11 @@ const MAX_ACCURACY_M = 35
 const R = 6371008.8
 const rad = (d: number) => (d * Math.PI) / 180
 
+/** 两点间大圆距离（米）；导出供断点检测等功能复用 */
+export function haversineM(lng1: number, lat1: number, lng2: number, lat2: number): number {
+  return haversine(lng1, lat1, lng2, lat2)
+}
+
 function haversine(lng1: number, lat1: number, lng2: number, lat2: number): number {
   const dLat = rad(lat2 - lat1)
   const dLng = rad(lng2 - lng1)

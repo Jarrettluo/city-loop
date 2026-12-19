@@ -53,7 +53,13 @@ export async function registerRunRoutes(app: FastifyInstance) {
     const jwt = userFromRequest(req)
     if (!jwt) return reply.code(401).send({ ok: false, error: 'unauthorized' })
     const { runId } = req.params as any
-    const { track, duration_s } = req.body as { track: TrackPoint[]; duration_s?: number }
+    const { track, segments, duration_s } = req.body as {
+      /** 兼容旧客户端：单段轨迹 */
+      track?: TrackPoint[]
+      /** 新格式：多段（定位中断后必须断开，不能连成直线） */
+      segments?: TrackPoint[][]
+      duration_s?: number
+    }
 
     const [rows] = await mysqlPool.query(
       'select id, user_id, started_at from runs where id = ?',
@@ -64,23 +70,42 @@ export async function registerRunRoutes(app: FastifyInstance) {
       return reply.code(404).send({ ok: false, error: 'run_not_found' })
     }
 
-    const pts = Array.isArray(track) ? track : []
+    // 归一化成多段；旧格式当成单段
+    let segs: TrackPoint[][] = []
+    if (Array.isArray(segments)) {
+      segs = segments.filter(s => Array.isArray(s) && s.length >= 2)
+    } else if (Array.isArray(track)) {
+      segs = track.length >= 2 ? [track] : []
+    }
+    // 每段至少 2 个点才有意义
+    segs = segs.map(s => s.filter(p => Number.isFinite(p?.lng) && Number.isFinite(p?.lat)))
+      .filter(s => s.length >= 2)
+
+    /**
+     * 多段存成 MultiLineString。
+     *
+     * ⚠️ 绝不能拼成单条 LineString：断点（锁屏/进隧道）会被连成一条直线，
+     *    回放时会显示根本没跑过的路径，也会让里程虚高。
+     */
     const geojson =
-      pts.length >= 2
-        ? {
-            type: 'LineString',
-            coordinates: pts.map(p => [p.lng, p.lat]),
-          }
-        : null
+      segs.length === 0
+        ? null
+        : segs.length === 1
+          ? { type: 'LineString', coordinates: segs[0].map(p => [p.lng, p.lat]) }
+          : { type: 'MultiLineString', coordinates: segs.map(s => s.map(p => [p.lng, p.lat])) }
+
+    const flat = segs.flat()
+    // 距离逐段累加：不跨断点
+    const distance = segs.reduce((sum, s) => sum + trackDistance(s), 0)
 
     await mysqlPool.query(
       `update runs
           set ended_at = now(), distance_m = ?, duration_s = ?, point_count = ?,
               track_geojson = ?, status = 'finished'
         where id = ?`,
-      [trackDistance(pts), Number(duration_s ?? 0), pts.length, geojson ? JSON.stringify(geojson) : null, runId],
+      [distance, Number(duration_s ?? 0), flat.length, geojson ? JSON.stringify(geojson) : null, runId],
     )
-    return { ok: true, distance_m: Math.round(trackDistance(pts)), point_count: pts.length }
+    return { ok: true, distance_m: Math.round(distance), point_count: flat.length, segments: segs.length }
   })
 
   /** 用户历史跑步记录 */

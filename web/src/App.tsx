@@ -4,7 +4,7 @@ import Auth from './components/Auth'
 import Sheet from './components/Sheet'
 import { Icon } from './components/Icon'
 import { api, getToken, clearToken, ApiError, type User } from './api'
-import { GpsTracker, checkGeolocationPermission, type GpsPoint, type GpsErrorKind } from './services/gpsTracker'
+import { GpsTracker, checkGeolocationPermission, haversineM, type GpsPoint, type GpsErrorKind } from './services/gpsTracker'
 import { LoopEngine, loopToPolygon, loopArea, formatArea, formatDistance } from './services/loopEngine'
 import { generateLoop, generateFigure8, replay } from './services/simulator'
 import { useGameSocket } from './services/useGameSocket'
@@ -13,6 +13,7 @@ import { districtAt } from './services/geocode'
 import RankingPage from './components/RankingPage'
 import { preloadCues, playCue } from './services/audio'
 import { enqueue, installAutoFlush, pendingCount } from './services/claimQueue'
+import { ScreenWakeLock, type WakeLockStatus } from './services/wakeLock'
 import FriendsPage from './components/FriendsPage'
 import MePage from './components/MePage'
 
@@ -68,7 +69,7 @@ export default function App() {
   const [center, setCenter] = useState<[number, number]>(DEFAULT_CENTER)
   const [zoom, setZoom] = useState(16)
   const [territories, setTerritories] = useState<TerritoryShape[]>([])
-  const [trail, setTrail] = useState<[number, number][]>([])
+  const [trail, setTrail] = useState<[number, number][][]>([])
   const [preview, setPreview] = useState<any | null>(null)
 
   const [phase, setPhase] = useState<Phase>('idle')
@@ -121,6 +122,14 @@ export default function App() {
 
   const gps = useRef(new GpsTracker())
   const engine = useRef(new LoopEngine())
+  /** 上一个定位点，用于判断是否发生断点/跳变 */
+  const lastPoint = useRef<{ lng: number; lat: number; t: number } | null>(null)
+  /** 本次跑步发生了几次定位中断（结束时提示用） */
+  const [gapCount, setGapCount] = useState(0)
+  /** 屏幕常亮句柄（跑动中防止锁屏导致 GPS 停报） */
+  const wakeLock = useRef(new ScreenWakeLock())
+  /** 常亮状态：granted=已生效，unsupported/denied=需要用户手动别锁屏 */
+  const [wakeState, setWakeState] = useState<WakeLockStatus>('released')
   const runId = useRef<string | null>(null)
   const startedAt = useRef<number>(0)
   const timer = useRef<number | null>(null)
@@ -395,9 +404,40 @@ export default function App() {
   // ── 处理一个定位点
   const handlePoint = useCallback(
     async (p: { lng: number; lat: number; t: number }) => {
+      /* ── 定位断点检测 ──
+         
+         锁屏 / 切后台 / 进隧道时，浏览器会停报 GPS。如果不管，
+         断点会被当成一条真实线段：轻则画面出现一条笔直的假轨迹，
+         重则「断点+回程」被当成闭合环，圈出根本没跑过的地。
+         （例：从家跑到公司、坐地铁回来，断点一连就是一大片假领地）
+         
+         判定：与上一个点间隔 > 45 秒，或距离跳变超过物理可能（>30km/h）。 */
+      const last = lastPoint.current
+      if (last) {
+        const dt = (p.t - last.t) / 1000
+        const d = haversineM(last.lng, last.lat, p.lng, p.lat)
+        const plausible = dt > 0 ? (d / dt) * 3.6 <= 30 : true
+        if (dt > 45 || !plausible) {
+          engine.current.markGap()
+          setGapCount(c => c + 1)
+          toast(
+            dt > 45
+              ? '定位中断了一段，已断开轨迹（不会把断点连成直线）'
+              : '定位跳变太大，这一段已丢弃',
+            'err',
+          )
+        }
+      }
+      lastPoint.current = p
+
       const loop = engine.current.push(p.lng, p.lat, p.t)
-      setTrail(engine.current.track.map(([lng, lat]) => [lat, lng]) as [number, number][])
-      setDistance(engine.current.length)
+      setTrail(
+        engine.current.trailSegments.map(seg =>
+          seg.map(q => [q.lat, q.lng] as [number, number]),
+        ),
+      )
+      // ⚠️ 用 totalLength 而不是 length：length 在每圈闭合后会裁剪，只代表本圈
+      setDistance(engine.current.totalLength)
 
       if (runId.current) {
         api.ping(runId.current, { lng: p.lng, lat: p.lat, t: p.t }).catch(() => {})
@@ -524,14 +564,36 @@ export default function App() {
     setDistance(0)
     setElapsed(0)
     setClaimCount(0)
+    setGapCount(0)
+    lastPoint.current = null
     startedAt.current = Date.now()
     recording.current = true
     setPhase('running')
     setFocusSeq(s => s + 1)
+
+    /* ── 申请屏幕常亮 ──
+       浏览器没有真后台定位，锁屏就会停报 GPS。
+       保持屏幕不灭是 Web 端唯一能做的保命手段。
+       必须在点击手势内调用，否则可能被浏览器拒绝。 */
+    void acquireWakeLock()
     // 语音提示（必须在点击手势内触发，否则 iOS 拒绝播放）
     playCue('start')
     // GPS 可能还没起来（比如直接点开跑），保险起见再启动一次
     gps.current.start()
+  }
+
+  /** 申请屏幕常亮；不支持/被拒时给出明确提示（不能静默失败） */
+  async function acquireWakeLock() {
+    // 状态变化同步到 UI（切后台被系统释放、回到前台重取，都能反映）
+    wakeLock.current.onStatus = s => setWakeState(s)
+    const status = await wakeLock.current.acquire()
+    if (status === 'unsupported') {
+      toast('这个浏览器不支持屏幕常亮，请别锁屏，否则会停止记录', 'err')
+    } else if (status === 'denied') {
+      toast('屏幕常亮被系统拒绝，请别锁屏（可能在省电模式）', 'err')
+    } else if (status === 'granted') {
+      toast('已开启屏幕常亮，锁屏会中断记录', 'ok')
+    }
   }
 
   // ── 开始真实跑步（保留旧入口，直接进入记录状态）
@@ -576,7 +638,11 @@ export default function App() {
     // 结束语音（取消则不播）
     if (finish) playCue('end')
 
-    const track = engine.current.trackTimed.map(p => ({ lng: p.lng, lat: p.lat, t: p.t }))
+    // 多段轨迹：定位中断处不连成直线
+    const segments = engine.current.allTimedSegments.map(seg =>
+      seg.map(p => ({ lng: p.lng, lat: p.lat, t: p.t })),
+    )
+    const totalPts = segments.reduce((s, x) => s + x.length, 0)
     const distM = Math.round(distance)
     const durS = elapsed
     const pace =
@@ -588,10 +654,18 @@ export default function App() {
         : `--'--"`
     const claims = claimCount
 
-    if (finish && runId.current && track.length >= 2) {
-      api.finishRun(runId.current, track, durS).catch(() => {})
+    if (finish && runId.current && segments.length > 0) {
+      api.finishRun(runId.current, segments, durS).catch(() => {})
     }
     runId.current = null
+
+    // 结束跑步就释放常亮，别一直耗电
+    void wakeLock.current.release()
+    lastPoint.current = null
+
+    if (finish && gapCount > 0) {
+      toast(`本次有 ${gapCount} 次定位中断，已自动断开轨迹`, 'err')
+    }
 
     if (finish) {
       // 留在准备页，把本轮成绩挂上去（不跳新页面）
@@ -961,6 +1035,22 @@ export default function App() {
                 {(distance / 1000).toFixed(2)}
                 <span className="rd-unit">km</span>
               </div>
+            </div>
+            {/* 屏幕常亮状态：浏览器没有真后台定位，这是唯一能保命的手段。
+                ⚠️ 必须区分三种情况，不能把「没开成」说成「已释放」：
+                  granted     → 常亮生效中
+                  denied      → 申请就被拒（省电模式/浏览器策略），从头就没生效过
+                  unsupported → 浏览器不支持 API
+                  released    → 曾开启但被系统收回（切后台/来电） */}
+            <div className={`wake-chip ${wakeState === 'granted' ? 'on' : 'warn'}`}>
+              <i className="wake-dot" />
+              {wakeState === 'granted'
+                ? '屏幕常亮中'
+                : wakeState === 'unsupported'
+                  ? '不支持常亮，请别锁屏'
+                  : wakeState === 'denied'
+                    ? '常亮未开启，请保持屏幕亮着'
+                    : '常亮已中断，请保持屏幕亮着'}
             </div>
             <div className="rd-row">
               <div className="rd-cell">

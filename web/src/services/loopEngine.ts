@@ -36,6 +36,24 @@ export class LoopEngine {
   private timed: TimedPoint[] = []
   /** 刚闭合的这一圈对应的带时间戳轨迹 */
   lastLoopTrack: TimedPoint[] = []
+  /**
+   * 已结束的轨迹段。
+   *
+   * 定位中断（锁屏/切后台/进隧道）后必须断开，绝不能把断点连成直线：
+   *  
+   *   1. 画面会画出一条根本没跑过的直线
+   *   2. 更严重：断点 + 回程可能被闭环检测器当成一个环 → 圈到没跑过的地
+   *      （例如从家跑到公司、坐地铁回来，断点连起来就是一大片虚假领地）
+   *
+   * 所以 markGap() 会清空检测器，只保留「不跨断点」的轨迹段用于绘制。
+   */
+  private done: TimedPoint[][] = []
+  /**
+   * 累计里程（米）。
+   * 不能用 detector.length：它在每圈闭合后会被裁剪，只代表「本圈已跑距离」。
+   * 跑步总里程必须是整场累计，且跨断点的那一段跳变不能计入。
+   */
+  private accumulated = 0
 
   constructor(options: EngineOptions = {}) {
     const opts = { ...DEFAULT_ENGINE_OPTIONS, ...options }
@@ -52,8 +70,32 @@ export class LoopEngine {
     return this.timed
   }
 
+  /** 本圈已跑距离（闭环后归零，用于「这圈跑了多远」） */
   get length() {
     return this.detector.length
+  }
+
+  /** 累计里程（米），跨圈跨断点都累计，用于跑步统计 */
+  get totalLength() {
+    return this.accumulated + this.detector.length
+  }
+
+  /** 用于绘制的轨迹段（每段都不跨定位断点） */
+  get trailSegments(): TimedPoint[][] {
+    const out = this.done.filter(s => s.length >= 2)
+    if (this.timed.length >= 2) out.push(this.timed)
+    return out
+  }
+
+  /**
+   * 全部轨迹段（含已完成段 + 当前段），用于结束跑步时落库。
+   * 必须是多段：拼成一条 LineString 会把断点连成直线，
+   * 历史轨迹回放会变成根本没跑过的路径。
+   */
+  get allTimedSegments(): TimedPoint[][] {
+    const out = this.done.filter(s => s.length >= 2)
+    if (this.timed.length >= 2) out.push(this.timed)
+    return out.filter(s => s.length >= 2)
   }
 
   reset() {
@@ -61,6 +103,32 @@ export class LoopEngine {
     this.detector = new LoopDetector({ ...DEFAULT_ENGINE_OPTIONS, carryOver })
     this.timed = []
     this.lastLoopTrack = []
+    this.done = []
+    this.accumulated = 0
+  }
+
+  /**
+   * 标记一次定位中断（锁屏 / 切后台 / 信号丢失）。
+   * 之后的点不会与断点之前的轨迹连成环，也不会被连成直线。
+   */
+  markGap(): void {
+    // 断点之前的这一圈已跑距离计入累计
+    this.accumulated += this.detector.length
+
+    if (this.timed.length >= 2) {
+      this.done.push(this.timed)
+      // 防止内存无上限：只保留最近 4000 个点用于绘制
+      let total = this.done.reduce((s, x) => s + x.length, 0)
+      while (total > 4000 && this.done.length > 1) {
+        total -= this.done[0].length
+        this.done.shift()
+      }
+    }
+
+    this.timed = []
+    this.lastLoopTrack = []
+    // 关键：清空检测器轨迹。不清的话断点会被当成一条真实线段参与闭环判定
+    this.detector.reset()
   }
 
   /**
@@ -76,6 +144,12 @@ export class LoopEngine {
     if (this.detector.track.length > before) this.timed.push({ lng, lat, t })
 
     if (!loop) return null
+
+    /* 这一圈完整跑完了，其周长计入累计里程。
+       ⚠️ 要扣除 detector 保留的尾巴点：那一段已经在 loop.perimeter 里算过，
+          不扣的话 totalLength 会虚高（每个闭环多算 10-30m）。 */
+    const leftover = this.detector.length
+    this.accumulated += Math.max(0, loop.perimeter - leftover)
 
     // startIndex / endIndex 是「裁剪前」的下标，此时 timed 仍与之一一对应
     this.lastLoopTrack = this.timed.slice(
