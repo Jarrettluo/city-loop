@@ -33,6 +33,9 @@ DECLARE
   v_resp         jsonb;
   v_cached       jsonb;
   v_min_fragment double precision := 30;   -- 丢弃 <30㎡ 的碎边角
+  v_parts        int;
+  v_total_area   double precision;
+  v_largest_area double precision;
 BEGIN
   -- ── 0. 串行化空间写入（MVP 全局锁；量大后可换网格细分锁）
   PERFORM pg_advisory_xact_lock(hashtext('cityloop.claim_territory'));
@@ -70,6 +73,26 @@ BEGIN
   END IF;
 
   v_claim := ST_SetSRID(v_claim, 4326);
+
+  -- ── 2.5 8 字形拦截（计划明确要求：接受套索环、拒绝纯 8 字）
+  --     自交环被 MakeValid 拆成多块后，若「非最大块」仍占总体 ≥5%，
+  --     说明这是两条真实分支（8 字），而非 GPS 噪声造成的细小抽块。
+  --     一律拒绝，避免「一次提交圈走两块不相邻的地」。
+  SELECT count(*),
+         coalesce(sum(ST_Area(g::geography)), 0),
+         coalesce(max(ST_Area(g::geography)), 0)
+    INTO v_parts, v_total_area, v_largest_area
+    FROM (SELECT (ST_Dump(v_claim)).geom AS g) d;
+
+  IF v_parts > 1 AND v_total_area > 0
+     AND (v_total_area - v_largest_area) >= v_total_area * 0.05 THEN
+    RETURN jsonb_build_object(
+      'ok', false,
+      'reason', 'figure_eight_not_allowed',
+      'parts', v_parts,
+      'hint', '这一圈轨迹自己交叉了两次，换个路线跑个完整环'
+    );
+  END IF;
 
   -- ── 3. 面积 / 周长阈值（球面米制）
   v_claim_area := ST_Area(v_claim::geography);
