@@ -237,12 +237,12 @@ export async function registerRankingRoutes(app: FastifyInstance) {
     await mysqlPool.query('insert into clans (id, name, emoji, intro, owner_id) values (?,?,?,?,?)', [
       id,
       String(name).trim(),
-      emoji || '🏃',
+      emoji || 'run',
       intro || null,
       jwt.sub,
     ])
     await mysqlPool.query('insert into clan_members (clan_id, user_id) values (?,?)', [id, jwt.sub])
-    return { ok: true, clan: { id, name: String(name).trim(), emoji: emoji || '🏃' } }
+    return { ok: true, clan: { id, name: String(name).trim(), emoji: emoji || 'run' } }
   })
 
   app.get('/api/clans', async () => {

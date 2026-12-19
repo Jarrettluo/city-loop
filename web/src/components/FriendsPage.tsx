@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, type User } from '../api'
 import { formatArea } from '../services/loopEngine'
 import { Icon } from './Icon'
+import { ClanIcon, CLAN_ICONS, CLAN_ICON_LABELS, type ClanIconId } from './ClanIcon'
 
 interface Props {
   me: User
@@ -23,6 +24,8 @@ export default function FriendsPage({ me, onToast, onOpenUser }: Props) {
   const [showForm, setShowForm] = useState(false)
   const [clanName, setClanName] = useState('')
   const [clanIntro, setClanIntro] = useState('')
+  /** 跑团标识：自绘 SVG（与排行榜页保持一致，不用 emoji） */
+  const [clanIcon, setClanIcon] = useState<ClanIconId>('run')
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -82,7 +85,7 @@ export default function FriendsPage({ me, onToast, onOpenUser }: Props) {
     const n = clanName.trim()
     if (n.length < 2) return onToast('跑团名至少俩字儿', 'err')
     try {
-      await api.createClan(n, '🏃', clanIntro.trim() || undefined)
+      await api.createClan(n, clanIcon, clanIntro.trim() || undefined)
       onToast('跑团建好了，喊人来吧', 'ok')
       setShowForm(false)
       setClanName('')
@@ -135,7 +138,7 @@ export default function FriendsPage({ me, onToast, onOpenUser }: Props) {
 
         {myClan ? (
           <div className="flat-card clan-card">
-            <span className="clan-badge">{myClan.emoji}</span>
+            <span className="clan-badge"><ClanIcon id={myClan.emoji} size={22} /></span>
             <div className="clan-main">
               <div className="clan-name">{myClan.name}</div>
               <div className="clan-sub">
@@ -155,6 +158,24 @@ export default function FriendsPage({ me, onToast, onOpenUser }: Props) {
           <div className="flat-card form-card">
             <input placeholder="跑团名称（2-32 字）" value={clanName} onChange={e => setClanName(e.target.value)} />
             <input placeholder="简介（可选）" value={clanIntro} onChange={e => setClanIntro(e.target.value)} />
+
+            {/* 与排行榜页统一的图标选择器 */}
+            <div className="clan-icon-label">选个标识</div>
+            <div className="clan-icon-grid">
+              {CLAN_ICONS.map(id => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`clan-icon-opt ${clanIcon === id ? 'on' : ''}`}
+                  onClick={() => setClanIcon(id)}
+                  aria-label={CLAN_ICON_LABELS[id]}
+                  title={CLAN_ICON_LABELS[id]}
+                >
+                  <ClanIcon id={id} size={20} />
+                </button>
+              ))}
+            </div>
+
             <button className="primary" onClick={createClan}>
               创建
             </button>
@@ -221,7 +242,7 @@ export default function FriendsPage({ me, onToast, onOpenUser }: Props) {
           const joined = myClan?.id === c.id
           return (
             <div className="flat-row static" key={c.id}>
-              <span className="dot clan">{c.emoji}</span>
+              <span className="dot clan"><ClanIcon id={c.emoji} size={17} strokeWidth={2} /></span>
               <span className="nm">
                 {c.name}
                 <span className="sub">

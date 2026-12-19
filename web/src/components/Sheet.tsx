@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, type User } from '../api'
 import { formatArea } from '../services/loopEngine'
 import { Icon } from './Icon'
+import RankBadge from './RankBadge'
 
 type SheetKind = 'territory' | 'user' | 'leaderboard' | 'events' | 'me' | 'friends' | 'about'
 
@@ -209,7 +210,7 @@ export default function Sheet({ sheet, me, onClose, onToast, onSim, onOpenUser }
             <tbody>
               {lb.map(e => (
                 <tr key={e.user.id} onClick={() => onOpenUser(e.user.id)} style={{ cursor: 'pointer' }}>
-                  <td>{e.rank <= 3 ? ['🥇', '🥈', '🥉'][e.rank - 1] : e.rank}</td>
+                  <td><RankBadge rank={e.rank} size={20} /></td>
                   <td>
                     <span
                       className="swatch"

@@ -48,6 +48,14 @@ export const Icon = {
       <path d="M6 6l12 12M18 6 6 18" />
     </svg>
   ),
+  /** 警告（三角形 + 感叹号）：替代文案里的 ⚠️ emoji */
+  Warn: () => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M10.6 3.9 2.5 18a1.6 1.6 0 0 0 1.4 2.4h16.2a1.6 1.6 0 0 0 1.4-2.4L13.4 3.9a1.6 1.6 0 0 0-2.8 0Z" />
+      <path d="M12 9.2v4.4" />
+      <circle cx="12" cy="17" r="1.05" fill="currentColor" stroke="none" />
+    </svg>
+  ),
 
   /* ────────── 首页 ────────── */
   /** 折叠地图（线框） */

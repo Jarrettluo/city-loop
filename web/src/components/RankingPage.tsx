@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, type User } from '../api'
 import { formatArea } from '../services/loopEngine'
 import { Icon } from './Icon'
+import RankBadge from './RankBadge'
+import { ClanIcon, CLAN_ICONS, CLAN_ICON_LABELS, type ClanIconId } from './ClanIcon'
 
 type Scope = 'city' | 'friends' | 'clan'
 
@@ -31,11 +33,8 @@ interface ClanRow {
   avg_m2: number
 }
 
-const MEDAL = ['🥇', '🥈', '🥉']
-
-/**
- * 榜单周期文案。
- * ⚠️ 原来硬编码「12 月赛季」，到 1 月就显示错的月份。
+/** 榜单周期文案。
+ * ⚠️ 原来硬编码「12 月赛季」，到 1 月就会显示错的月份。
  * 而赛季重置尚未实现，所以不能说「本季」——榜单实际算的是历史累计面积。
  */
 function seasonLabel(now = new Date()): string {
@@ -63,6 +62,8 @@ export default function RankingPage({ me, onToast, onOpenUser }: Props) {
   const [showClanForm, setShowClanForm] = useState(false)
   const [clanName, setClanName] = useState('')
   const [clanIntro, setClanIntro] = useState('')
+  /** 跑团标识：用自绘 SVG，不用 emoji */
+  const [clanIcon, setClanIcon] = useState<ClanIconId>('run')
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -118,7 +119,7 @@ export default function RankingPage({ me, onToast, onOpenUser }: Props) {
       return
     }
     try {
-      await api.createClan(n, '🏃', clanIntro.trim() || undefined)
+      await api.createClan(n, clanIcon, clanIntro.trim() || undefined)
       onToast('跑团创建成功', 'ok')
       setShowClanForm(false)
       setClanName('')
@@ -192,7 +193,7 @@ export default function RankingPage({ me, onToast, onOpenUser }: Props) {
           {topClans.map(c => (
             <div className={`rk-pod ${c.rank === 1 ? 'first' : ''}`} key={c.clan_id}>
               <div className="rk-avatar clan" style={{ borderColor: c.rank === 1 ? '#e8a33d' : '#8fb3c7' }}>
-                {c.emoji}
+                <ClanIcon id={c.emoji} size={30} strokeWidth={1.7} />
               </div>
               <div className="rk-name">{c.name}</div>
               <div className="rk-area">{formatArea(c.area_m2)}</div>
@@ -238,7 +239,11 @@ export default function RankingPage({ me, onToast, onOpenUser }: Props) {
               className="rk-dot"
               style={{ background: myRow.color || '#8fb3c7' }}
             >
-              {scope === 'clan' ? myRow.emoji : (myRow.nickname || '?').slice(0, 1)}
+              {scope === 'clan' ? (
+                <ClanIcon id={myRow.emoji} size={17} strokeWidth={2} />
+              ) : (
+                (myRow.nickname || '?').slice(0, 1)
+              )}
             </span>
             <span className="rk-nm">
               {scope === 'clan' ? myRow.name : `你`}
@@ -314,6 +319,24 @@ export default function RankingPage({ me, onToast, onOpenUser }: Props) {
         <div className="rk-panel">
           <input placeholder="跑团名称（2-32 字）" value={clanName} onChange={e => setClanName(e.target.value)} />
           <input placeholder="简介（可选）" value={clanIntro} onChange={e => setClanIntro(e.target.value)} />
+
+          {/* 标识选择：自绘 SVG，不用 emoji */}
+          <div className="clan-icon-label">选个标识</div>
+          <div className="clan-icon-grid">
+            {CLAN_ICONS.map(id => (
+              <button
+                key={id}
+                type="button"
+                className={`clan-icon-opt ${clanIcon === id ? 'on' : ''}`}
+                onClick={() => setClanIcon(id)}
+                aria-label={CLAN_ICON_LABELS[id]}
+                title={CLAN_ICON_LABELS[id]}
+              >
+                <ClanIcon id={id} size={20} />
+              </button>
+            ))}
+          </div>
+
           <button className="primary" onClick={createClan}>
             创建
           </button>
@@ -328,8 +351,12 @@ export default function RankingPage({ me, onToast, onOpenUser }: Props) {
           ? !loading && <div className="rk-note">还没有跑团，点上面「+ 建跑团」创建第一个</div>
           : clans.map(c => (
               <div className={`rk-row ${myRow?.clan_id === c.clan_id ? 'me' : ''}`} key={c.clan_id}>
-                <span className="rk-rank">{c.rank <= 3 ? MEDAL[c.rank - 1] : c.rank}</span>
-                <span className="rk-dot clan">{c.emoji}</span>
+                <span className="rk-rank">
+                  <RankBadge rank={c.rank} size={22} />
+                </span>
+                <span className="rk-dot clan">
+                  <ClanIcon id={c.emoji} size={17} strokeWidth={2} />
+                </span>
                 <span className="rk-nm">
                   {c.name}
                   <span className="rk-sub">
@@ -354,7 +381,9 @@ export default function RankingPage({ me, onToast, onOpenUser }: Props) {
               key={u.user_id}
               onClick={() => onOpenUser(u.user_id)}
             >
-              <span className="rk-rank">{u.rank <= 3 ? MEDAL[u.rank - 1] : u.rank}</span>
+              <span className="rk-rank">
+                <RankBadge rank={u.rank} size={22} />
+              </span>
               <span className="rk-dot" style={{ background: u.color }}>
                 {(u.nickname || '?').slice(0, 1)}
               </span>

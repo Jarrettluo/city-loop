@@ -1102,8 +1102,11 @@ export default function App() {
 
       {/* ── iOS 安装引导 ──
           iOS 不会自动弹安装框，必须在 Safari 里手动「分享 → 添加到主屏幕」。
-          不提示的话用户根本不知道能装。 */}
-      {showInstallHint && (
+          不提示的话用户根本不知道能装。
+
+          ⚠️ 只在「首页地图」且没有弹窗/跑动时显示：
+             它固定在底部，会盖住排行榜的建跑团表单、列表底部等内容（实测踩过）。 */}
+      {showInstallHint && view === 'map' && phase === 'idle' && !sheet && (
         <div className="pwa-hint">
           <button
             className="pwa-hint-close"
@@ -1120,7 +1123,8 @@ export default function App() {
             点底部 <b>分享</b> 按钮 → <b>添加到主屏幕</b>，就有独立图标、全屏无地址栏。
             <br />
             <span className="pwa-hint-warn">
-              ⚠️ 锁屏后系统会暂停定位（iOS 限制，非 App 问题），跑步时请保持屏幕亮着。
+              <span className="pwa-warn-icon"><Icon.Warn /></span>
+              锁屏后系统会暂停定位（iOS 限制，非 App 问题），跑步时请保持屏幕亮着。
             </span>
           </div>
         </div>

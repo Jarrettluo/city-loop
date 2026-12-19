@@ -897,15 +897,27 @@ table.lb td.amt { text-align: right; font-variant-numeric: tabular-nums; color: 
 }
 .pwa-hint-body b { color: #0d6b6b; }
 .pwa-hint-warn {
-  display: inline-block;
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 5px;
   margin-top: 6px;
   font-size: 11.5px;
+  line-height: 1.45;
   color: #a2650f;
   background: #fff4e5;
   border: 1px solid #f0c48a;
   border-radius: 8px;
   padding: 5px 8px;
 }
+/* 警告图标：跟随文字色，不参与基线偏移 */
+.pwa-warn-icon {
+  display: inline-flex;
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin-top: 1px;
+}
+.pwa-warn-icon svg { width: 100%; height: 100%; }
 
 /* ─────────────  登录  ───────────── */
 .auth {
@@ -1063,13 +1075,16 @@ table.lb td.amt { text-align: right; font-variant-numeric: tabular-nums; color: 
   background: rgba(255, 255, 255, 0.9);
 }
 .rk-avatar.clan {
-  font-size: 34px;
-  line-height: 1;
-  font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+  /* 跑团标识是自绘 SVG：按容器比例缩放，不再用 emoji 的 font-size 技巧 */
+  color: #2c6b6b;
+}
+.rk-avatar.clan svg {
+  width: 58%;
+  height: 58%;
+  display: block;
 }
 .rk-pod.first .rk-avatar { width: 66px; height: 66px; font-size: 20px; }
-/* 跑团头像靠 emoji 识别，不跟个人头像的字号缩小（否则 emoji 显得很小） */
-.rk-pod.first .rk-avatar.clan { font-size: 40px; }
+.rk-pod.first .rk-avatar.clan svg { width: 56%; height: 56%; }
 .rk-name {
   font-size: 12px;
   font-weight: 600;
@@ -1248,6 +1263,36 @@ table.lb td.amt { text-align: right; font-variant-numeric: tabular-nums; color: 
 .rk-search { display: flex; gap: 8px; }
 .rk-search input { flex: 1; }
 .rk-search button { flex: 0 0 auto; padding: 10px 16px; }
+
+/* 跑团标识选择器（自绘 SVG，替代 emoji） */
+.clan-icon-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.clan-icon-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+}
+.clan-icon-opt {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: #fff;
+  color: var(--text-2);
+  padding: 0;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.clan-icon-opt.on {
+  background: #e6faf8;
+  border-color: #2fd8d0;
+  color: #0d6b6b;
+}
 .rk-report {
   margin: 16px 0 4px;
   text-align: center;
@@ -1419,9 +1464,10 @@ table.lb td.amt { text-align: right; font-variant-numeric: tabular-nums; color: 
   color: #0a3b3f;
 }
 .flat-row .dot.clan {
-  font-size: 16px;
   background: #eef5f3;
+  color: #2c6b6b;
 }
+.flat-row .dot.clan svg { display: block; }
 .flat-row .nm {
   flex: 1;
   min-width: 0;
@@ -1474,7 +1520,12 @@ table.lb td.amt { text-align: right; font-variant-numeric: tabular-nums; color: 
   place-items: center;
   border-radius: 12px;
   background: #eef5f3;
-  font-size: 22px;
+  color: #2c6b6b;
+}
+.clan-badge svg {
+  width: 24px;
+  height: 24px;
+  display: block;
 }
 .clan-main { flex: 1; min-width: 0; }
 .clan-name {
