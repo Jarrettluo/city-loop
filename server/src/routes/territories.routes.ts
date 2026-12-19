@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { pgPool } from '../db/pg.js'
 import { mysqlPool } from '../db/mysql.js'
 import { userFromRequest } from '../auth.js'
-import { topLeaderboard, redis } from '../db/redis.js'
+
 
 export async function registerTerritoryRoutes(app: FastifyInstance) {
   /** 视口内领地（地图渲染） */
@@ -90,27 +90,25 @@ export async function registerTerritoryRoutes(app: FastifyInstance) {
     }
   })
 
-  /** 排行榜 */
+  /**
+   * 排行榜（供「领地图层详情」等旧入口使用）。
+   *
+   * ⚠️ 历史上这里读 Redis ZSET，但面积只在圈地时写入 Redis：
+   *    - 领地被别人抢走后，Redis 里还是旧值
+   *    - 领地衰减后，Redis 不更新
+   *    → Redis 成了一个会永远滞后/错误的第二数据源。
+   *    现在统一以 PostGIS 为权威源（与 /api/ranking 完全同源）。
+   */
   app.get('/api/leaderboard', async (req, reply) => {
     const q = req.query as any
     const n = Math.min(Number(q.limit ?? 20), 100)
 
-    let flat = await topLeaderboard(n)
-    // Redis 冷启动时从 PostGIS 重建
-    if (flat.length === 0) {
-      const { rows } = await pgPool.query(
-        'select user_id, area_m2 from territories order by area_m2 desc limit $1',
-        [n],
-      )
-      for (const r of rows) await redis.zadd('cl:lb:area', r.area_m2, r.user_id)
-      flat = await topLeaderboard(n)
-    }
+    const { rows } = await pgPool.query(
+      'select user_id, area_m2 from territories order by area_m2 desc limit $1',
+      [n],
+    )
 
-    const entries: { user_id: string; area_m2: number }[] = []
-    for (let i = 0; i < flat.length; i += 2) {
-      entries.push({ user_id: flat[i], area_m2: Number(flat[i + 1]) })
-    }
-
+    const entries = rows.map(r => ({ user_id: r.user_id as string, area_m2: Number(r.area_m2) }))
     const ids = entries.map(e => e.user_id)
     let users: any[] = []
     if (ids.length > 0) {

@@ -1,7 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { pgPool } from '../db/pg.js'
 import { mysqlPool } from '../db/mysql.js'
-import { updateLeaderboard } from '../db/redis.js'
 import { userFromRequest } from '../auth.js'
 import { checkSpeedGate, checkGeometryMatchesTrack, type TrackPoint } from '../geo/speedGate.js'
 import { config } from '../config.js'
@@ -135,7 +134,8 @@ export async function registerClaimRoutes(app: FastifyInstance) {
               rows[0].area_m2,
               s.user_id,
             ])
-            await updateLeaderboard(s.user_id, rows[0].area_m2)
+            // 排行榜不再写 Redis：统一以 PostGIS 为权威源
+            // （Redis 里无法反映被抢/衰减后的面积，只会变成过期数据）
           }
         }
         broadcastInvasion(s.user_id, {
@@ -144,8 +144,6 @@ export async function registerClaimRoutes(app: FastifyInstance) {
           area_m2: s.area_m2,
         })
       }
-
-      await updateLeaderboard(jwt.sub, result.total_area_m2)
 
       return result
     } catch (err: any) {

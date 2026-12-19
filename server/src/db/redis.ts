@@ -9,8 +9,6 @@ export const redis = new Redis({
   maxRetriesPerRequest: 2,
 })
 
-export const LB_KEY = 'cl:lb:area'
-
 export async function redisHealth(): Promise<boolean> {
   try {
     const pong = await redis.ping()
@@ -30,11 +28,6 @@ export async function setRunnerPosition(userId: string, lng: number, lat: number
   )
 }
 
-/** 排行榜：ZSET 成员=userId，分值=面积 */
-export async function updateLeaderboard(userId: string, areaM2: number) {
-  await redis.zadd(LB_KEY, areaM2, userId)
-}
-
-export async function topLeaderboard(n: number) {
-  return redis.zrevrange(LB_KEY, 0, n - 1, 'WITHSCORES')
-}
+// ⚠️ 排行榜的 Redis ZSET 已移除：面积权威源是 PostGIS。
+// Redis 只负责「在线跑者位置」这类短 TTL 的瞬时状态；
+// 把面积缓存到 Redis 会无法反映「被抢」「衰减」，成为永远超期的第二数据源。
