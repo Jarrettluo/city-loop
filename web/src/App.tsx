@@ -1162,42 +1162,44 @@ export default function App() {
         </nav>
       )}
 
-      {/* ── 跑步页左上角退出 ──
-          分两种放置方式（叠加会撞车，截图里实测过）：
-          - 跑动中：左上角是空的，用固定定位单独浮着
-          - 准备页：左上角已经有 GPS 胶囊，必须并进 ready-top 行内，
-            否则绝对定位会直接盖在「GPS 已定位」上面（真踩过） */}
+      {/* ── 跑动中：左上角长方形「结束」+ 灰色「取消」 ──
+          结束 = 保存轨迹并结算；取消 = 不保存直接退出
+          （底部不再放重复按钮） */}
       {routeRun && (phase === 'running' || phase === 'simulating') && (
-        <button
-          className="run-exit"
-          onClick={() => exitRunPage()}
-          aria-label="结束跑步并返回"
-        >
-          <Icon.ChevronLeft />
-          <span>结束</span>
-        </button>
+        <div className="run-exit-bar">
+          <button className="exit-finish" onClick={() => exitRunPage()} aria-label="结束跑步并保存">
+            结束
+          </button>
+          <button className="exit-cancel" onClick={() => stopRun(false)} aria-label="取消本次跑步">
+            取消
+          </button>
+        </div>
       )}
 
       {/* ── 准备页：开跑圈地（也承接「刚跑完」的成绩展示） ── */}
       {phase === 'ready' && (
         <div className="ready-layer">
-          {/* 顶部：左「退出」+ GPS 状态，右 定位按钮 */}
-          <div className="ready-top">
+          {/* 顶部结构（按反馈重整）：
+              第1行：只有返回图标（无文字、无葺片底）
+              第2行：左「● GPS 已定位」纯文字 + 右定位图标，同一行对齐 */}
+          <div className="ready-head">
             <button
-              className="run-exit inline"
+              className="back-plain"
               onClick={() => exitRunPage()}
               aria-label="返回主页"
             >
               <Icon.ChevronLeft />
-              <span>退出</span>
             </button>
-            <span className={`gps-chip ${gpsFixed ? 'on' : ''}`}>
-              <i className="gps-dot" />
-              {gpsFixed ? 'GPS 已定位' : 'GPS 搜星中'}
-            </span>
-            <button className="ready-locate" onClick={locateMe} aria-label="定位到当前位置">
-              <Icon.Locate />
-            </button>
+
+            <div className="ready-status">
+              <span className={`gps-text ${gpsFixed ? 'on' : ''}`}>
+                <i className="gps-led" />
+                {gpsFixed ? 'GPS 已定位' : 'GPS 搜星中'}
+              </span>
+              <button className="locate-plain" onClick={locateMe} aria-label="定位到当前位置">
+                <Icon.Locate />
+              </button>
+            </div>
           </div>
 
           {/* 弹性占位：把下方的成绩卡与圆钮压到底部 */}
@@ -1291,11 +1293,7 @@ export default function App() {
               </div>
             </div>
           </div>
-          {/* 底部只留「作废」：结束跑步的唯一入口是左上角（避免两个「结束」重复）
-              作废 = 不保存这条轨迹直接回主页 */}
-          <div className="run-actions secondary">
-            <button onClick={() => stopRun(false)}>作废本次</button>
-          </div>
+          {/* 底部不再放按钮：结束/取消都在左上角（避免重复入口） */}
         </>
       )}
 
