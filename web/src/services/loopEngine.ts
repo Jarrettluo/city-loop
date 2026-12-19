@@ -91,8 +91,17 @@ export class LoopEngine {
   }
 }
 
+/** 最小 GeoJSON 类型（不再依赖 @types/leaflet / @types/geojson） */
+export type GeoPolygon = { type: 'Polygon'; coordinates: number[][][] }
+export type GeoMultiPolygon = { type: 'MultiPolygon'; coordinates: number[][][][] }
+export interface GeoFeature<G> {
+  type: 'Feature'
+  properties: Record<string, unknown>
+  geometry: G
+}
+
 /** 环 → GeoJSON Polygon（已做自交修复） */
-export function loopToPolygon(loop: DetectedLoop): GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon> | null {
+export function loopToPolygon(loop: DetectedLoop): GeoFeature<GeoPolygon | GeoMultiPolygon> | null {
   try {
     const prepared = prepareClaim(loop.ring) as number[][][][]
     if (!prepared || prepared.length === 0) return null

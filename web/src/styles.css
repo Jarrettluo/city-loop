@@ -172,7 +172,8 @@ input:focus { border-color: var(--accent); background: #fff; }
   border: 2px solid rgba(94, 224, 200, 0.55);
   transition: height 0.2s ease;
 }
-.map-card .leaflet-container {
+/* 高德容器同底色，避免加载瞬间闪白 */
+.map-card .amap-container {
   background: #eef4f3;
   font: inherit;
 }
@@ -446,42 +447,10 @@ input:focus { border-color: var(--accent); background: #fff; }
   white-space: nowrap;
 }
 
-/* 缩放按钮：避开顶部浮层 */
-.map-card .leaflet-top.leaflet-right {
+/* 缩放按钮：避开顶部浮层（高德版控件位置由 CSS 覆盖） */
+.map-card .amap-controls-basic {
   top: 52px;
 }
-.map-card .leaflet-top.leaflet-right .leaflet-control { margin-right: 10px; }
-.map-card .leaflet-bar a {
-  width: 34px;
-  height: 34px;
-  line-height: 34px;
-  border-radius: 10px !important;
-  background: rgba(255, 255, 255, 0.94) !important;
-  color: var(--text) !important;
-  border: none !important;
-  font-size: 18px;
-  font-weight: 600;
-}
-.map-card .leaflet-bar {
-  border: none !important;
-  background: transparent;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.leaflet-control-attribution {
-  background: rgba(255, 255, 255, 0.72) !important;
-  color: #8ba09c !important;
-  font-size: 8.5px !important;
-  line-height: 1.35 !important;
-  border-radius: 5px 0 0 0;
-  padding: 1px 5px !important;
-  /* 抬高到信息条上方，并让出右侧按钮列（map-right 宽 34+10） */
-  margin-bottom: 42px !important;
-  margin-right: 52px !important;
-  max-width: 56%;
-}
-.leaflet-control-attribution a { color: #8ba09c !important; }
 
 /* ─────────────  跑步 HUD（跑动中显示）  ───────────── */
 .run-hud {
@@ -760,8 +729,8 @@ input:focus { border-color: var(--accent); background: #fff; }
 
 /* 准备页 / 跑动中不显示底部导航以外的首页元素 */
 .app.fullmap .seg-header { display: none; }
-/* 地图缩放按钮在准备页/跑动中隐藏，保持地图纯净 */
-.app.fullmap .leaflet-control-zoom { display: none !important; }
+/* 地图缩放控件在准备页/跑动中隐藏，保持地图纯净 */
+.app.fullmap .amap-controls-basic { display: none !important; }
 
 /* ─────────────  抽屉  ───────────── */
 .sheet-backdrop {
@@ -1732,24 +1701,8 @@ table.lb td.amt { text-align: right; font-variant-numeric: tabular-nums; color: 
 }
 
 /* ═══════════════════════════════════════════
-   点击格子的信息弹窗
+   点击格子的信息弹窗（高德 InfoWindow 内容）
    ═══════════════════════════════════════════ */
-.leaflet-popup.terr-popup .leaflet-popup-content-wrapper {
-  background: rgba(255, 255, 255, 0.97);
-  border: 1px solid #e3efec;
-  border-radius: 12px;
-  box-shadow: none;
-  padding: 0;
-}
-.leaflet-popup.terr-popup .leaflet-popup-content {
-  margin: 9px 12px;
-  line-height: 1.45;
-}
-.leaflet-popup.terr-popup .leaflet-popup-tip {
-  background: rgba(255, 255, 255, 0.97);
-  border: 1px solid #e3efec;
-  box-shadow: none;
-}
 .terr-pop-row {
   font-size: 12.5px;
   color: #17302e;
