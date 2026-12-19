@@ -253,7 +253,7 @@ export default function App() {
       setGapCount(s.gapCount ?? 0)
       startedAt.current = s.startedAt
       runId.current = s.runId
-      toast('已恢复上次的跑步记录，点「开跑」继续', 'ok')
+      toast('上一场战绩已接上，点「开跑」继续圈地', 'ok')
     }
 
     // 无论是新进入还是恢复，都先停到 ready 阶段搜星
@@ -276,7 +276,7 @@ export default function App() {
       if (kind === 'denied') setGpsState('denied')
       toast(msg, 'err')
     }
-    tracker.onSpeedViolation = () => toast('速度超过 20km/h，这一圈不算数', 'err')
+    tracker.onSpeedViolation = () => toast('开外挂了？超过 20km/h 的圈一律作废', 'err')
     tracker.start()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me])
@@ -438,7 +438,7 @@ export default function App() {
         }
         toast(reasons[o.reason] ?? '有一条存下的圈没能生效', 'err')
       } else if (o.kind === 'dropped') {
-        toast('有一条存太久的圈已失效（领地讲时效）', 'err')
+        toast('有一条存太久的圈过期了，地盘讲究手快', 'err')
       }
       refreshPending()
     })
@@ -560,7 +560,7 @@ export default function App() {
 
       const feature = loopToPolygon(loop)
       if (!feature) {
-        toast('这一圈形状有问题，再跑一圈试试', 'err')
+        toast('这一圈没画明白，重新跑个完整的环', 'err')
         return
       }
       setPreview(feature)
@@ -576,13 +576,13 @@ export default function App() {
         )
         if (!res.ok) {
           const reasons: Record<string, string> = {
-            area_too_small: '就圈这么点？再跑大一圈试试',
-            loop_too_short: '腿还没迈开呢，至少跑 120 米',
-            fully_inside_privacy_zone: '这片是禁地，谁都圈不了',
-            fully_covered_by_bigger_territory: '来晚一步，这儿被更大的圈吞了',
-            only_fragments: '圈得太碎，跑条完整点的路线再来',
+            area_too_small: '地盘太小，系统不屑收录，再圈大一点',
+            loop_too_short: '这点距离连个圈都不算，至少跑 120 米',
+            fully_inside_privacy_zone: '这是禁地，谁都别想碰',
+            fully_covered_by_bigger_territory: '被人抢先了，这块已经被更大的圈吞了',
+            only_fragments: '圈得太碎，跑条完整路线再来抢',
           }
-          toast(reasons[res.reason ?? res.error ?? ''] ?? '这圈没圈成，再来一把', 'err')
+          toast(reasons[res.reason ?? res.error ?? ''] ?? '这一圈没拿下，再战一场', 'err')
           return
         }
         setClaimCount(c => c + 1)
@@ -590,18 +590,18 @@ export default function App() {
         const stolen = res.stolen ?? []
         if (stolen.length > 0) {
           const total = stolen.reduce((s, x) => s + x.area_m2, 0)
-          toast(`反杀！从对手手里抢了 ${formatArea(total)}`, 'invade')
+          toast(`反杀！从对手手里抢下 ${formatArea(total)}`, 'invade')
         } else {
-          toast(`圈到啦！+${formatArea(gained)} 归你了`, 'ok')
+          toast(`领地 +${formatArea(gained)}，插旗成功`, 'ok')
         }
         loadTerritories()
         loadEvents()
         loadClanTerritory()
       } catch (e) {
         if (e instanceof ApiError && e.status === 422) {
-          toast('这一圈没通过服务端校验', 'err')
+          toast('这一圈没通过裁判判定', 'err')
         } else if (e instanceof ApiError && (e.status === 400 || e.status === 409)) {
-          toast('这一圈没通过校验', 'err')
+          toast('这一圈没过裁判判定', 'err')
         } else {
           // 网络问题：先落本地，联网后自动补传。
           // 幂等键在这里固定 → 即使上次请求其实已写入，补传也不会重复计面积。
@@ -612,9 +612,9 @@ export default function App() {
               idempotencyKey: idem,
             })
             refreshPending()
-            toast('网络不稳，这圈已存本地，联网后自动补上', 'err')
+            toast('信号断了，这一圈先存着，联网自动补交', 'err')
           } catch {
-            toast('网络不稳，这一圈没保存成功', 'err')
+            toast('信号断了，这一圈没存上', 'err')
           }
         }
       } finally {
@@ -692,7 +692,7 @@ export default function App() {
         toast(msg, 'err')
       }
     }
-    tracker.onSpeedViolation = () => toast('速度超过 20km/h，这一圈不算数', 'err')
+    tracker.onSpeedViolation = () => toast('开外挂了？超过 20km/h 的圈一律作废', 'err')
     tracker.start()
   }
 
