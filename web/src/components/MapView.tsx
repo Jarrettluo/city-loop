@@ -53,8 +53,20 @@ interface Props {
    3. 原生支持 GCJ-02、POI 层级自动取舍、平滑动画。
    ══════════════════════════════════════════════════════════ */
 
-const AMAP_KEY = import.meta.env.VITE_AMAP_KEY ?? '__AMAP_KEY_PLACEHOLDER__'
-const AMAP_SECURITY = import.meta.env.VITE_AMAP_SECURITY ?? '__AMAP_SECURITY_PLACEHOLDER__'
+/**
+ * 高德 key 从构建期环境变量注入（web/.env，不进仓库）。
+ * ⚠️ 不要在这里写硬编码兜底值：
+ *   - 轮换 key 必须改代码再发版，容易漏
+ *   - 配置漏读时静默用旧 key，问题表现为「地图能看但配额莫名消耗」
+ *   缺配置时直接报错，让问题在构建/首屏就暴露。
+ */
+const AMAP_KEY = import.meta.env.VITE_AMAP_KEY as string | undefined
+const AMAP_SECURITY = import.meta.env.VITE_AMAP_SECURITY as string | undefined
+
+if (!AMAP_KEY) {
+  // 只在开发时大声提醒；生产构建缺 key 会在地图加载时报错，不会静默降级
+  console.error('[MapView] 缺少 VITE_AMAP_KEY，请检查 web/.env（参考 .env.example）')
+}
 
 /**
  * 地图样式（可在高德控制台自定义后换成自己的 style id）
@@ -201,6 +213,11 @@ function loadAMap(): Promise<any> {
   if (amapPromise) return amapPromise
 
   amapPromise = new Promise((resolve, reject) => {
+    if (!AMAP_KEY) {
+      reject(new Error('missing_vite_amap_key'))
+      return
+    }
+
     // ⚠️ 安全密钥必须在 loader.js 之前注入，否则高德会降级到 2D 栅格
     if (AMAP_SECURITY && !(window as any)._AMapSecurityConfig) {
       ;(window as any)._AMapSecurityConfig = { securityJsCode: AMAP_SECURITY }
